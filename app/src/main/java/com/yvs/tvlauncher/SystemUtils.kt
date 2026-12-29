@@ -177,9 +177,11 @@ object SystemUtils {
     }
 
     fun getGithubUser(context: Context): String {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_GITHUB_USER, "") ?: ""
+        return if (saved.isNotBlank()) saved else "wipperbar"
     }
+
 
     fun saveGithubUser(context: Context, username: String) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
