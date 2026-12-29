@@ -1,10 +1,13 @@
+// === [БЛОК 1: ПЛАГИНЫ И АВТО-ВЕРСИЯ] ===
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+// === [КОНЕЦ БЛОКА 1] ===
 
+// === [БЛОК 2: КОНФИГУРАЦИЯ ANDROID, ПОДПИСЬ И JAVA 17] ===
 android {
     namespace = "com.yvs.tvlauncher"
     compileSdk = 34
@@ -33,6 +36,11 @@ android {
         }
     }
 
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     buildFeatures {
         compose = true
     }
@@ -43,7 +51,9 @@ android {
         jvmTarget = "17"
     }
 }
+// === [КОНЕЦ БЛОКА 2] ===
 
+// === [БЛОК 3: БИБЛИОТЕКИ] ===
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -56,3 +66,4 @@ dependencies {
     implementation("androidx.tv:tv-material:1.0.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 }
+// === [КОНЕЦ БЛОКА 3] ===
