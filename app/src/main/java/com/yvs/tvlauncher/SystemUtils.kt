@@ -256,7 +256,7 @@ object SystemUtils {
             false
         }
     }
-}
+
 // === [КОНЕЦ БЛОКА 2] ===
 // === [БЛОК 3: ЧТЕНИЕ ТЕМПЕРАТУРЫ ЧИПСЕТА (CPU)] ===
     fun getCpuTemperatureC(): Int? {
@@ -289,3 +289,4 @@ object SystemUtils {
         return null
     }
 // === [КОНЕЦ БЛОКА 3] ===
+}
