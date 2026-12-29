@@ -289,4 +289,70 @@ object SystemUtils {
         return null
     }
 // === [КОНЕЦ БЛОКА 3] ===
+// === [БЛОК 4: ВХОДЫ HDMI, USB И ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ] ===
+    private const val KEY_PROFILE_NAME = "user_profile_name"
+
+    fun getProfileName(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PROFILE_NAME, "") ?: ""
+        return if (saved.isNotBlank()) saved else "xiaomiborovki"
+    }
+
+    fun saveProfileName(context: Context, name: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_PROFILE_NAME, name.trim())
+            .apply()
+    }
+
+    fun openTvInputs(context: Context) {
+        val intents = listOf(
+            Intent("com.xiaomi.mitv.tvplayer.action.INPUT_SOURCE"),
+            Intent("android.intent.action.VIEW").apply {
+                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.InputSourceActivity")
+            },
+            Intent("android.media.tv.action.SETUP_INPUTS")
+        )
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+        }
+    }
+
+    fun openUsbStorage(context: Context) {
+        val pm = context.packageManager
+        val fileManagers = listOf(
+            "com.xiaomi.mitv.mediaexplorer",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.lonelycatgames.Xplore",
+            "com.ghisler.android.TotalCommander"
+        )
+        for (pkg in fileManagers) {
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+                return
+            }
+        }
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_INTERNAL_STORAGE_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+        }
+    }
+// === [КОНЕЦ БЛОКА 4] ===
+
 }
