@@ -1760,22 +1760,27 @@ fun LauncherSettingsDialog(
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Кнопка активации перехвата кнопки "Домик" на Xiaomi / Android TV
                         TvAirMouseButton(
                             onClick = {
                                 try {
-                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                    val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
-                                    context.startActivity(intent)
+                                    context.startActivity(homeSettings)
                                 } catch (_: Exception) {
-                                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                    val selector = Intent(Intent.ACTION_MAIN).apply {
+                                        addCategory(Intent.CATEGORY_HOME)
+                                    }
+                                    val chooser = Intent.createChooser(selector, "Выберите главный экран").apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(chooser)
                                 }
                             },
                             modifier = Modifier.clip(RoundedCornerShape(10.dp))
                         ) { isActive ->
                             Text(
-                                text = "⌂ Активировать кнопку «Домик»",
+                                text = "⌂ Назначить лаунчером по умолчанию",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
@@ -1815,6 +1820,7 @@ fun LauncherSettingsDialog(
     }
 }
 // === [КОНЕЦ БЛОКА 11] ===
+
 
 // === [БЛОК 12: НАСТРОЙКИ ГОРОДА ПОГОДЫ И ФОНОВОЙ КАРТИНКИ] ===
 @Composable
