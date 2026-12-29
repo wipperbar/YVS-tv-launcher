@@ -617,12 +617,14 @@ fun LeftUtilityStrip(
 }
 // === [КОНЕЦ БЛОКА 4] ===
 
-// === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ И 3 ПЛИТКИ YOUTUBE] ===
+// === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI И 3 ПЛИТКИ YOUTUBE] ===
 @Composable
 fun TopStatusBar(
     onOpenLauncherSettings: () -> Unit,
     onOpenTvSettings: () -> Unit
 ) {
+    val context = LocalContext.current
+    val profileName = remember { SystemUtils.getProfileName(context) }
     var currentTime by remember { mutableStateOf("") }
     var currentDate by remember { mutableStateOf("") }
 
@@ -640,11 +642,13 @@ fun TopStatusBar(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
+        // Слева: часы и дата
         Row(
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(top = 6.dp)
         ) {
             Text(
                 text = currentTime,
@@ -660,72 +664,151 @@ fun TopStatusBar(
             )
         }
 
+        // Справа: круглые кнопки в стиле Xiaomi TV (Уведомления, Входы, USB, Настройки, Меню, Профиль)
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Wifi,
-                contentDescription = "Wi-Fi",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Notifications,
+                label = "Уведомления",
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch (_: Exception) {
+                        onOpenTvSettings()
+                    }
+                }
             )
 
-            TvAirMouseButton(
-                onClick = onOpenLauncherSettings,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp))
-            ) { isActive ->
-                Row(
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Input,
+                label = "Входы",
+                onClick = { SystemUtils.openTvInputs(context) }
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Usb,
+                label = "USB",
+                onClick = { SystemUtils.openUsbStorage(context) }
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Settings,
+                label = "Настройки",
+                onClick = onOpenTvSettings
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Tune,
+                label = "Меню",
+                onClick = onOpenLauncherSettings
+            )
+
+            // Кнопка профиля xiaomiborovki с фиолетовым кружком
+            XiaomiProfileButton(
+                profileName = profileName,
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch (_: Exception) {
+                        onOpenTvSettings()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun XiaomiCircleActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    TvAirMouseButton(onClick = onClick) { isActive ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(74.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isActive) Color.White else Color(0x1FFFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (isActive) Color(0xFF0F172A) else Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            if (isActive) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun XiaomiProfileButton(
+    profileName: String,
+    onClick: () -> Unit
+) {
+    val initial = profileName.firstOrNull()?.uppercase() ?: "X"
+    TvAirMouseButton(onClick = onClick) { isActive ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(86.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isActive) Color.White else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
                     modifier = Modifier
-                        .background(if (isActive) Color(0xFF0288D1) else Color(0x28FFFFFF))
-                        .border(
-                            width = if (isActive) 3.dp else 1.dp,
-                            color = if (isActive) Color.White else Color(0x33FFFFFF),
-                            shape = RoundedCornerShape(10.dp)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF7E57C2)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Tune,
-                        contentDescription = "Меню лаунчера",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
                     Text(
-                        text = "Меню",
+                        text = initial,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 }
             }
-
-            TvAirMouseButton(
-                onClick = onOpenTvSettings,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(50))
-            ) { isActive ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(if (isActive) Color(0xFF0288D1) else Color(0x28FFFFFF))
-                        .border(
-                            width = if (isActive) 3.dp else 1.dp,
-                            color = if (isActive) Color.White else Color(0x33FFFFFF),
-                            shape = RoundedCornerShape(50)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Настройки ТВ",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+            if (isActive) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = profileName,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
@@ -776,6 +859,7 @@ fun YouTubeThreeTileShelf(
     }
 }
 // === [КОНЕЦ БЛОКА 5] ===
+
 // === [БЛОК 6: ПОЛКА КАНАЛОВ VOKA И КАРТОЧКА КОНТЕНТА] ===
 @Composable
 fun ContentShelfRow(
