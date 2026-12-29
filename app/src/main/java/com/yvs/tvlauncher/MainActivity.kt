@@ -98,9 +98,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 // === [КОНЕЦ БЛОКА 1] ===
-
-
-// === [БЛОК 2 (ЧАСТЬ 1): СОСТОЯНИЯ И ПЕРЕХВАТ КНОПОК] ===
+// === [БЛОК 2: ГЛАВНЫЙ ЭКРАН И УПРАВЛЕНИЕ ОКНАМИ] ===
 @Composable
 fun YvsLauncherApp() {
     val context = LocalContext.current
@@ -268,8 +266,9 @@ fun YvsLauncherApp() {
         }
     }
 }
+// === [КОНЕЦ БЛОКА 2] ===
 
-// === [БЛОК 3: ВЕРХНЯЯ ПАНЕЛЬ ЧАСОВ И РЯД ПОЛКИ] ===
+// === [БЛОК 3: ВЕРХНЯЯ ПАНЕЛЬ ЧАСОВ И СТАТУСА] ===
 @Composable
 fun TopStatusBar(onOpenSettings: () -> Unit) {
     var currentTime by remember { mutableStateOf("") }
@@ -342,7 +341,9 @@ fun TopStatusBar(onOpenSettings: () -> Unit) {
         }
     }
 }
+// === [КОНЕЦ БЛОКА 3] ===
 
+// === [БЛОК 4: ПОЛКИ КОНТЕНТА YOUTUBE И VOKA] ===
 @Composable
 fun ContentShelfRow(
     title: String,
@@ -421,8 +422,6 @@ fun ContentShelfRow(
     }
 }
 
-
-// === [БЛОК 3: КАРТОЧКА ВИДЕО/ФИЛЬМА С ОБЛОЖКОЙ] ===
 @Composable
 fun ContentPosterCard(
     item: ContentCardItem,
@@ -509,13 +508,9 @@ fun ContentPosterCard(
         }
     }
 }
-// === [КОНЕЦ блока 3] ===
+// === [КОНЕЦ БЛОКА 4] ===
 
-
-
-
-
-// === [БЛОК 4: НИЖНИЙ ДОК В СТИЛЕ LG WEBOS (НАКЛОННЫЕ ЛЕНТЫ ВПЛОТНУЮ)] ===
+// === [БЛОК 5: НИЖНИЙ ДОК В СТИЛЕ LG WEBOS (НАКЛОННЫЕ ЛЕНТЫ И СТРЕЛКИ ВНИЗУ ЭКРАНА)] ===
 @Composable
 fun WebOsBottomDock(
     dockApps: List<AppItem>,
@@ -530,14 +525,14 @@ fun WebOsBottomDock(
 
     val webOsPalette = remember {
         listOf(
-            Color(0xFFE53935), // Красный
-            Color(0xFF1E88E5), // Синий
-            Color(0xFF00ACC1), // Бирюзовый
-            Color(0xFF43A047), // Зеленый
-            Color(0xFF8E24AA), // Фиолетовый
-            Color(0xFFFB8C00), // Оранжевый
-            Color(0xFFD81B60), // Малиновый
-            Color(0xFF3949AB)  // Индиго
+            Color(0xFFE53935),
+            Color(0xFF1E88E5),
+            Color(0xFF00ACC1),
+            Color(0xFF43A047),
+            Color(0xFF8E24AA),
+            Color(0xFFFB8C00),
+            Color(0xFFD81B60),
+            Color(0xFF3949AB)
         )
     }
 
@@ -548,11 +543,10 @@ fun WebOsBottomDock(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(210.dp)
-            .padding(horizontal = 12.dp),
+            .height(195.dp)
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.Bottom
     ) {
-        // Левая кнопка-стрелка "<"
         WebOsArrowButton(
             icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
             contentDescription = "Влево",
@@ -564,12 +558,12 @@ fun WebOsBottomDock(
             }
         )
 
-        // Наклонная лента избранного без отступов (вплотную, как в webOS)
         LazyRow(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .offset(x = (-10).dp)
                 .draggable(
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
@@ -578,7 +572,6 @@ fun WebOsBottomDock(
                         }
                     }
                 ),
-            // Отрицательный отступ компенсирует наклон параллелограмма, чтобы плитки стояли без зазоров
             horizontalArrangement = Arrangement.spacedBy((-14).dp),
             verticalAlignment = Alignment.Bottom
         ) {
@@ -600,10 +593,10 @@ fun WebOsBottomDock(
             }
         }
 
-        // Правая кнопка-стрелка ">"
         WebOsArrowButton(
             icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = "Вправо",
+            modifier = Modifier.offset(x = (-12).dp),
             onClick = {
                 coroutineScope.launch {
                     val target = (listState.firstVisibleItemIndex + 2).coerceAtMost(
@@ -614,13 +607,11 @@ fun WebOsBottomDock(
             }
         )
 
-        Spacer(modifier = Modifier.width(6.dp))
-
-        // ЗАФИКСИРОВАННАЯ СПРАВА КНОПКА "+" (Добавить/убрать)
         WebOsRibbonTile(
             title = "Добавить",
             accentColor = Color(0xFF263238),
             widthDp = 104,
+            modifier = Modifier.offset(x = (-16).dp),
             onClick = onAddMoreClick
         ) {
             Icon(
@@ -631,12 +622,11 @@ fun WebOsBottomDock(
             )
         }
 
-        // ЗАФИКСИРОВАННАЯ САМОЙ ПОСЛЕДНЕЙ СПРАВА КНОПКА "Все приложения" (вплотную к "+")
         WebOsRibbonTile(
             title = "Все приложения",
             accentColor = Color(0xFF0277BD),
             widthDp = 118,
-            modifier = Modifier.offset(x = (-14).dp),
+            modifier = Modifier.offset(x = (-30).dp),
             onClick = onAllAppsClick
         ) {
             Icon(
@@ -648,16 +638,16 @@ fun WebOsBottomDock(
         }
     }
 }
-// === [КОНЕЦ БЛОКА 4] ===
-// === [БЛОК 5: ГЕОМЕТРИЯ НАКЛОНА WEBOS И КОМПОНЕНТЫ АЭРОМЫШИ] ===
-class WebOsSlantShape(private val slantPx: Float = 24f) : Shape {
+// === [КОНЕЦ БЛОКА 5] ===
+
+// === [БЛОК 6: ГЕОМЕТРИЯ НАКЛОНА WEBOS И КОМПОНЕНТЫ АЭРОМЫШИ] ===
+class WebOsSlantShape(private val slantPx: Float = 22f) : Shape {
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density
     ): Outline {
         val path = Path().apply {
-            // Верхняя грань сдвинута вправо, нижняя влево — фирменный наклон LG webOS
             moveTo(slantPx, 0f)
             lineTo(size.width, 0f)
             lineTo(size.width - slantPx, size.height)
@@ -712,11 +702,11 @@ fun WebOsRibbonTile(
         onLongClick = onLongClick,
         modifier = modifier
             .width(widthDp.dp)
-            .height(185.dp)
+            .height(175.dp)
             .zIndex(1f)
     ) { isActive ->
         val scale by animateFloatAsState(targetValue = if (isActive) 1.08f else 1.0f, label = "scale")
-        val offsetY by animateFloatAsState(targetValue = if (isActive) -14f else 0f, label = "offset")
+        val offsetY by animateFloatAsState(targetValue = if (isActive) -12f else 0f, label = "offset")
 
         Box(
             modifier = Modifier
@@ -739,7 +729,7 @@ fun WebOsRibbonTile(
                 )
                 .border(
                     width = if (isActive) 3.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x33000000),
+                    color = if (isActive) Color.White else Color(0x44000000),
                     shape = slantShape
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -749,10 +739,10 @@ fun WebOsRibbonTile(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Box(
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(54.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     iconContent()
@@ -767,7 +757,7 @@ fun WebOsRibbonTile(
                     lineHeight = 15.sp,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    modifier = Modifier.padding(bottom = 2.dp)
                 )
             }
         }
@@ -778,23 +768,27 @@ fun WebOsRibbonTile(
 fun WebOsArrowButton(
     icon: ImageVector,
     contentDescription: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val slantShape = remember { WebOsSlantShape(slantPx = 22f) }
+
     TvAirMouseButton(
         onClick = onClick,
-        modifier = Modifier
-            .width(36.dp)
-            .height(185.dp)
-            .clip(RoundedCornerShape(8.dp))
+        modifier = modifier
+            .width(52.dp)
+            .height(175.dp)
+            .zIndex(2f)
     ) { isActive ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isActive) Color(0xEE2C3545) else Color(0xAA161B26))
+                .clip(slantShape)
+                .background(if (isActive) Color(0xEE2C3545) else Color(0xCC161B26))
                 .border(
-                    width = if (isActive) 2.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x33FFFFFF),
-                    shape = RoundedCornerShape(8.dp)
+                    width = if (isActive) 2.5.dp else 1.dp,
+                    color = if (isActive) Color.White else Color(0x44FFFFFF),
+                    shape = slantShape
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -802,13 +796,13 @@ fun WebOsArrowButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
     }
 }
-// === [КОНЕЦ БЛОКА 5] ===
-// === [БЛОК 6: ПОЛНОЭКРАННЫЕ МОДАЛЬНЫЕ ОКНА И КОНТЕКСТНОЕ МЕНЮ] ===
+// === [КОНЕЦ БЛОКА 6] ===
+// === [БЛОК 7: ПОЛНОЭКРАННЫЕ МОДАЛЬНЫЕ ОКНА И КОНТЕКСТНОЕ МЕНЮ] ===
 @Composable
 fun GridAppCard(
     title: String,
@@ -1067,4 +1061,8 @@ fun ContextMenuOption(
         )
     }
 }
-// === [КОНЕЦ БЛОКА 6] ===
+// === [КОНЕЦ БЛОКА 7] ===
+
+
+
+
