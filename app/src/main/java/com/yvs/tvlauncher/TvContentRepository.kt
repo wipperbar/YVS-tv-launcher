@@ -1,10 +1,9 @@
-// === [БЛОК 1: РЕПОЗИТОРИЙ КОНТЕНТА YOUTUBE И VOKA (КАНАЛЫ РЕКОМЕНДАЦИЙ)] ===
+// === [БЛОК 1: МОДЕЛИ КОНТЕНТА И КАТАЛОГ КАНАЛОВ VOKA] ===
 package com.yvs.tvlauncher
 
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.tvprovider.media.tv.TvContractCompat
 
 data class ContentCardItem(
@@ -16,11 +15,17 @@ data class ContentCardItem(
     val fallbackPackage: String
 )
 
+data class VokaChannel(
+    val id: String,
+    val name: String,
+    val category: String
+)
+
 object TvContentRepository {
     private const val PREFS_NAME = "yvs_launcher_prefs"
     private const val KEY_SECOND_SHELF_PKG = "second_shelf_package"
+    private const val KEY_VOKA_FAV_CHANNELS = "voka_favorite_channels"
 
-    // Пакеты YouTube и популярных клиентов для Android TV
     private val YOUTUBE_PACKAGES = listOf(
         "com.google.android.youtube.tv",
         "com.teamsmart.videomanager.tv",
@@ -28,23 +33,41 @@ object TvContentRepository {
         "com.liskovsoft.smarttubetv"
     )
 
-    // Пакеты VOKA для Android TV / Android
-    private val VOKA_PACKAGES = listOf(
-        "by.voka.tv",
-        "com.velcom.voka",
-        "by.a1.voka"
+    val ALL_VOKA_CHANNELS = listOf(
+        VokaChannel("bt1", "Беларусь 1", "Общие • HD"),
+        VokaChannel("ont", "ОНТ", "Общие • HD"),
+        VokaChannel("stv", "СТВ", "Общие • HD"),
+        VokaChannel("bt2", "Беларусь 2", "Развлекательные • HD"),
+        VokaChannel("bt3", "Беларусь 3", "Культура • HD"),
+        VokaChannel("bt5", "Беларусь 5", "Спорт • HD"),
+        VokaChannel("mir", "МИР", "Информационные"),
+        VokaChannel("tnt", "ТНТ International", "Юмор и шоу"),
+        VokaChannel("voka_cinema", "VOKA Cinema", "Кино • HD"),
+        VokaChannel("kinopremiera", "Кинопремьера", "Фильмы • HD"),
+        VokaChannel("kinohit", "Кинохит", "Фильмы • HD"),
+        VokaChannel("match_tv", "Матч ТВ", "Спорт • HD"),
+        VokaChannel("eurosport1", "Eurosport 1", "Спорт • HD"),
+        VokaChannel("discovery", "Discovery Channel", "Познавательные"),
+        VokaChannel("natgeo", "National Geographic", "Познавательные"),
+        VokaChannel("karusel", "Карусель", "Детские"),
+        VokaChannel("mult", "МУЛЬТ", "Детские")
     )
+
+    fun findInstalledVokaPackage(allApps: List<AppItem>): String {
+        val found = allApps.firstOrNull { app ->
+            app.packageName.contains("voka", ignoreCase = true) ||
+                app.name.contains("voka", ignoreCase = true)
+        }
+        return found?.packageName ?: "by.voka.tv"
+    }
 
     fun getSecondShelfPackage(context: Context, allApps: List<AppItem>): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_SECOND_SHELF_PKG, null)
-        if (!saved.isNullOrEmpty()) return saved
-
-        // По умолчанию ищем установленный VOKA
-        val installedVoka = allApps.firstOrNull { app ->
-            VOKA_PACKAGES.any { app.packageName.contains("voka", ignoreCase = true) || app.packageName == it }
+        if (!saved.isNullOrEmpty() && allApps.any { it.packageName == saved }) {
+            return saved
         }
-        return installedVoka?.packageName ?: "by.voka.tv"
+        return findInstalledVokaPackage(allApps)
     }
 
     fun setSecondShelfPackage(context: Context, packageName: String) {
@@ -54,63 +77,117 @@ object TvContentRepository {
             .apply()
     }
 
+    fun getFavoriteVokaChannelIds(context: Context): List<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_VOKA_FAV_CHANNELS, null)
+        if (saved != null) {
+            return if (saved.isEmpty()) emptyList() else saved.split(",")
+        }
+        return listOf("bt1", "ont", "stv", "bt5", "voka_cinema")
+    }
+
+    fun toggleVokaChannel(context: Context, channelId: String, current: List<String>): List<String> {
+        val updated = current.toMutableList()
+        if (updated.contains(channelId)) updated.remove(channelId) else updated.add(channelId)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_VOKA_FAV_CHANNELS, updated.joinToString(","))
+            .apply()
+        return updated
+    }
+// === [КОНЕЦ БЛОКА 1] ===
+// === [БЛОК 2: ЗАГРУЗКА КОНТЕНТА YOUTUBE, VOKA И ОТКРЫТИЕ КАРТОЧЕК] ===
     fun getYouTubeItems(context: Context, allApps: List<AppItem>): List<ContentCardItem> {
         val ytPkg = allApps.firstOrNull { app ->
             YOUTUBE_PACKAGES.contains(app.packageName) || app.packageName.contains("youtube", ignoreCase = true)
         }?.packageName ?: "com.google.android.youtube.tv"
 
-        val items = mutableListOf<ContentCardItem>()
-
-        // 1. Читаем каналы рекомендаций и "Смотреть дальше" из YouTube через TvProvider
-        items.addAll(queryProviderPrograms(context, listOf(ytPkg)))
-
-        // 2. Если система не отдала карточки (или YouTube еще не создал канал), добавляем быстрые разделы YouTube
-        if (items.isEmpty()) {
-            items.addAll(
-                listOf(
-                    ContentCardItem("yt_home", "Главная YouTube", "Часто просматриваемые", null, "https://youtube.com", ytPkg),
-                    ContentCardItem("yt_subs", "Подписки", "Новые видео каналов", null, "https://youtube.com", ytPkg),
-                    ContentCardItem("yt_history", "История просмотра", "Продолжить просмотр", null, "https://youtube.com", ytPkg),
-                    ContentCardItem("yt_music", "YouTube Музыка", "Клипы и эфиры", null, "https://youtube.com", ytPkg),
-                    ContentCardItem("yt_trends", "В тренде", "Популярное сейчас", null, "https://youtube.com", ytPkg)
-                )
-            )
+        val providerItems = queryProviderPrograms(context, listOf(ytPkg), limit = 3)
+        if (providerItems.size >= 3) {
+            return providerItems.take(3)
         }
-        return items
+
+        val imgBase = "https://" + "https://ytimg.com"
+        val fallbackList = listOf(
+            ContentCardItem(
+                id = "yt_1",
+                title = "Часто просматриваемые",
+                subtitle = "Рекомендации YouTube",
+                posterUri = imgBase + "jfKfPfyJRdk/maxresdefault.jpg",
+                intentUri = null,
+                fallbackPackage = ytPkg
+            ),
+            ContentCardItem(
+                id = "yt_2",
+                title = "Подписки и новинки",
+                subtitle = "Свежие выпуски каналов",
+                posterUri = imgBase + "5qap5aO4i9A/maxresdefault.jpg",
+                intentUri = null,
+                fallbackPackage = ytPkg
+            ),
+            ContentCardItem(
+                id = "yt_3",
+                title = "История просмотра",
+                subtitle = "Продолжить видео",
+                posterUri = imgBase + "DWcJFNfaw9c/maxresdefault.jpg",
+                intentUri = null,
+                fallbackPackage = ytPkg
+            )
+        )
+        return (providerItems + fallbackList).take(3)
     }
 
-    fun getSecondShelfItems(context: Context, targetPackage: String): List<ContentCardItem> {
-        val items = mutableListOf<ContentCardItem>()
+    fun getSecondShelfItems(
+        context: Context,
+        targetPackage: String,
+        allApps: List<AppItem>,
+        favChannelIds: List<String>
+    ): List<ContentCardItem> {
+        val realVokaPkg = if (targetPackage.contains("voka", true)) {
+            findInstalledVokaPackage(allApps)
+        } else {
+            targetPackage
+        }
 
-        // 1. Читаем каналы рекомендаций / избранного из VOKA (или выбранного приложения)
-        items.addAll(queryProviderPrograms(context, listOf(targetPackage)))
+        val providerItems = queryProviderPrograms(context, listOf(realVokaPkg), limit = 12)
+        if (providerItems.isNotEmpty()) return providerItems
 
-        // 2. Если VOKA еще не опубликовала карточки в системный канал, добавляем быстрые разделы VOKA
-        if (items.isEmpty()) {
-            if (targetPackage.contains("voka", ignoreCase = true)) {
-                items.addAll(
-                    listOf(
-                        ContentCardItem("voka_tv", "ТВ-каналы VOKA", "Прямой эфир и архив", null, null, targetPackage),
-                        ContentCardItem("voka_fav", "Моё избранное", "Сохраненные фильмы и каналы", null, null, targetPackage),
-                        ContentCardItem("voka_movies", "Фильмы и сериалы", "Подборки VOKA", null, null, targetPackage),
-                        ContentCardItem("voka_sport", "Спорт", "Трансляции в эфире", null, null, targetPackage)
-                    )
-                )
-            } else {
-                items.add(
-                    ContentCardItem("app_open", "Открыть приложение", "Перейти к избранному", null, null, targetPackage)
+        if (realVokaPkg.contains("voka", ignoreCase = true)) {
+            val selectedChannels = ALL_VOKA_CHANNELS.filter { favChannelIds.contains(it.id) }
+            return selectedChannels.map { ch ->
+                ContentCardItem(
+                    id = "voka_${ch.id}",
+                    title = ch.name,
+                    subtitle = "VOKA • ${ch.category}",
+                    posterUri = null,
+                    intentUri = null,
+                    fallbackPackage = realVokaPkg
                 )
             }
         }
-        return items
+
+        val appName = allApps.firstOrNull { it.packageName == realVokaPkg }?.name ?: "Приложение"
+        return listOf(
+            ContentCardItem(
+                id = "open_$realVokaPkg",
+                title = "Открыть $appName",
+                subtitle = "Перейти к избранному",
+                posterUri = null,
+                intentUri = null,
+                fallbackPackage = realVokaPkg
+            )
+        )
     }
 
     @SuppressLint("Range")
-    private fun queryProviderPrograms(context: Context, targetPackages: List<String>): List<ContentCardItem> {
+    private fun queryProviderPrograms(
+        context: Context,
+        targetPackages: List<String>,
+        limit: Int
+    ): List<ContentCardItem> {
         val result = mutableListOf<ContentCardItem>()
         try {
             val cr = context.contentResolver
-            // Находим ID каналов, принадлежащих целевым пакетам
             val channelIds = mutableSetOf<Long>()
             cr.query(
                 TvContractCompat.Channels.CONTENT_URI,
@@ -128,7 +205,6 @@ object TvContentRepository {
                 }
             }
 
-            // Читаем программы (видео / фильмы) из найденных каналов
             if (channelIds.isNotEmpty()) {
                 cr.query(
                     TvContractCompat.PreviewPrograms.CONTENT_URI,
@@ -148,7 +224,7 @@ object TvContentRepository {
                         val channelId = cursor.getLong(1)
                         if (channelIds.contains(channelId)) {
                             val progId = cursor.getLong(0).toString()
-                            val title = cursor.getString(2) ?: "Без названия"
+                            val title = cursor.getString(2) ?: "Видео"
                             val desc = cursor.getString(3) ?: ""
                             val poster = cursor.getString(4)
                             val intentUri = cursor.getString(5)
@@ -167,9 +243,8 @@ object TvContentRepository {
                 }
             }
         } catch (_: Exception) {
-            // Если система ограничила доступ к TvProvider без ADB, сработает запасной список
         }
-        return result.take(15)
+        return result.take(limit)
     }
 
     fun openContentItem(context: Context, item: ContentCardItem) {
@@ -182,9 +257,8 @@ object TvContentRepository {
                 return
             }
         } catch (_: Exception) {
-            // Если прямая URI-ссылка не сработала — открываем само приложение
         }
         AppRepository.launchApp(context, item.fallbackPackage)
     }
 }
-// === [КОНЕЦ БЛОКА 1] ===
+// === [КОНЕЦ БЛОКА 2] ===
