@@ -399,7 +399,7 @@ fun LauncherModalsHost(
 }
 // === [КОНЕЦ БЛОКА 3] ===
 
-// === [БЛОК 4: ЛЕВАЯ ВЕРТИКАЛЬНАЯ ПОЛОСКА (ПОГОДА, МИКРОФОН, СКОРОСТЬ СЕТИ, RAM)] ===
+// === [БЛОК 4: ЛЕВАЯ ВЕРТИКАЛЬНАЯ ПОЛОСКА (ПОГОДА, МИКРОФОН, СКОРОСТЬ СЕТИ, CPU И RAM)] ===
 @Composable
 fun LeftUtilityStrip(
     weather: WeatherData?,
@@ -409,17 +409,19 @@ fun LeftUtilityStrip(
     val context = LocalContext.current
     var networkSpeedText by remember { mutableStateOf("0 КБ/с") }
     var freeRamPercent by remember { mutableIntStateOf(SystemUtils.getFreeRamPercent(context)) }
+    var cpuTempC by remember { mutableStateOf(SystemUtils.getCpuTemperatureC()) }
 
-    // Живой замер скорости сети и свободной RAM каждую секунду
+    // Живой замер скорости сети, температуры чипсета и свободной RAM каждые 2 секунды
     LaunchedEffect(Unit) {
         var lastBytes = SystemUtils.getTotalRxTxBytes()
         while (true) {
-            delay(1000L)
+            delay(2000L)
             val currentBytes = SystemUtils.getTotalRxTxBytes()
-            val delta = (currentBytes - lastBytes).coerceAtLeast(0L)
+            val delta = ((currentBytes - lastBytes) / 2L).coerceAtLeast(0L)
             lastBytes = currentBytes
             networkSpeedText = SystemUtils.formatNetworkSpeed(delta)
             freeRamPercent = SystemUtils.getFreeRamPercent(context)
+            cpuTempC = SystemUtils.getCpuTemperatureC()
         }
     }
 
@@ -429,11 +431,11 @@ fun LeftUtilityStrip(
             .width(86.dp)
             .background(Color(0xB3090D16))
             .border(width = 1.dp, color = Color(0x1FFFFFFF))
-            .padding(vertical = 18.dp, horizontal = 6.dp),
+            .padding(vertical = 12.dp, horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. ПОГОДА (Брест / выбранный город)
+        // 1. ПОГОДА (Барановичи / выбранный город)
         TvAirMouseButton(
             onClick = onWeatherClick,
             modifier = Modifier
@@ -449,19 +451,19 @@ fun LeftUtilityStrip(
                         color = if (isActive) Color.White else Color(0x22FFFFFF),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
                     imageVector = Icons.Default.Cloud,
                     contentDescription = "Погода",
                     tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = if (weather != null) "${weather.tempC}°C" else "--°",
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -479,7 +481,7 @@ fun LeftUtilityStrip(
         TvAirMouseButton(
             onClick = onVoiceSearchClick,
             modifier = Modifier
-                .size(58.dp)
+                .size(50.dp)
                 .clip(RoundedCornerShape(50))
         ) { isActive ->
             Box(
@@ -497,7 +499,7 @@ fun LeftUtilityStrip(
                     imageVector = Icons.Default.Mic,
                     contentDescription = "Голосовой поиск",
                     tint = Color.White,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
         }
@@ -508,19 +510,19 @@ fun LeftUtilityStrip(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0x1AFFFFFF))
-                .padding(vertical = 8.dp, horizontal = 4.dp),
+                .padding(vertical = 6.dp, horizontal = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = Icons.Default.Speed,
                 contentDescription = "Скорость сети",
                 tint = Color(0xFF4ADE80),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = networkSpeedText,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White,
                 maxLines = 1,
@@ -533,7 +535,42 @@ fun LeftUtilityStrip(
             )
         }
 
-        // 4. ОЧИСТКА ПАМЯТИ (RAM)
+        // 4. ТЕМПЕРАТУРА ЧИПСЕТА (CPU)
+        val tempColor = when {
+            cpuTempC == null -> Color(0xFF94A3B8)
+            cpuTempC!! >= 75 -> Color(0xFFEF4444) // Красный при перегреве
+            cpuTempC!! >= 60 -> Color(0xFFFACC15) // Желтый при нагрузке
+            else -> Color(0xFF4ADE80)             // Зеленый в норме
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x1AFFFFFF))
+                .padding(vertical = 6.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Default.Thermostat,
+                contentDescription = "Температура чипсета",
+                tint = tempColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (cpuTempC != null) "${cpuTempC}°C" else "--°",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = tempColor
+            )
+            Text(
+                text = "CPU",
+                fontSize = 9.sp,
+                color = Color(0xFF94A3B8)
+            )
+        }
+
+        // 5. ОЧИСТКА ПАМЯТИ (RAM)
         TvAirMouseButton(
             onClick = {
                 val afterRam = SystemUtils.cleanRam(context)
@@ -553,25 +590,25 @@ fun LeftUtilityStrip(
                         color = if (isActive) Color.White else Color(0x22FFFFFF),
                         shape = RoundedCornerShape(12.dp)
                     )
-                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
                     imageVector = Icons.Default.CleaningServices,
                     contentDescription = "Очистить RAM",
                     tint = Color(0xFFFACC15),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "$freeRamPercent%",
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
                 Text(
                     text = "RAM",
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     color = Color(0xFFCBD5E1)
                 )
             }
@@ -579,6 +616,7 @@ fun LeftUtilityStrip(
     }
 }
 // === [КОНЕЦ БЛОКА 4] ===
+
 // === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ И 3 ПЛИТКИ YOUTUBE] ===
 @Composable
 fun TopStatusBar(
