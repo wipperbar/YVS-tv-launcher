@@ -37,14 +37,15 @@ object SystemUtils {
     private const val KEY_WALLPAPER_URI = "wallpaper_uri"
     private const val KEY_GITHUB_USER = "github_username"
 
-    // По умолчанию установлен Брест
+    // По умолчанию установлены Барановичи
     fun getSavedCity(context: Context): Triple<String, Double, Double> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val name = prefs.getString(KEY_CITY_NAME, "Брест") ?: "Брест"
-        val lat = prefs.getFloat(KEY_CITY_LAT, 52.0975f).toDouble()
-        val lon = prefs.getFloat(KEY_CITY_LON, 23.6877f).toDouble()
+        val name = prefs.getString(KEY_CITY_NAME, "Барановичи") ?: "Барановичи"
+        val lat = prefs.getFloat(KEY_CITY_LAT, 53.1327f).toDouble()
+        val lon = prefs.getFloat(KEY_CITY_LON, 26.0139f).toDouble()
         return Triple(name, lat, lon)
     }
+
 
     fun saveCity(context: Context, name: String, lat: Double, lon: Double) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
