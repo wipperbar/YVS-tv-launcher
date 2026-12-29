@@ -65,5 +65,7 @@ dependencies {
     implementation("androidx.tv:tv-foundation:1.0.0-alpha11")
     implementation("androidx.tv:tv-material:1.0.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.tvprovider:tvprovider:1.0.0")
 }
 // === [КОНЕЦ БЛОКА 3] ===
+
