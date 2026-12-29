@@ -96,13 +96,13 @@ object TvContentRepository {
         return updated
     }
 // === [КОНЕЦ БЛОКА 1] ===
-// === [БЛОК 2: ЗАГРУЗКА КОНТЕНТА YOUTUBE, VOKA И ОТКРЫТИЕ КАРТОЧЕК] ===
+// === [БЛОК 2: ЗАГРУЗКА ПРЕВЬЮ YOUTUBE И VOKA (PREVIEW + WATCH NEXT)] ===
     fun getYouTubeItems(context: Context, allApps: List<AppItem>): List<ContentCardItem> {
         val ytPkg = allApps.firstOrNull { app ->
             YOUTUBE_PACKAGES.contains(app.packageName) || app.packageName.contains("youtube", ignoreCase = true)
         }?.packageName ?: "com.google.android.youtube.tv"
 
-        val providerItems = queryProviderPrograms(context, listOf(ytPkg), limit = 3)
+        val providerItems = queryAllProgramsForKeyword(context, listOf("youtube", "smarttube", ytPkg), limit = 3)
         if (providerItems.size >= 3) {
             return providerItems.take(3)
         }
@@ -149,9 +149,17 @@ object TvContentRepository {
             targetPackage
         }
 
-        val providerItems = queryProviderPrograms(context, listOf(realVokaPkg), limit = 12)
+        val keywords = if (realVokaPkg.contains("voka", true)) {
+            listOf("voka", "velcom", "a1", realVokaPkg)
+        } else {
+            listOf(realVokaPkg)
+        }
+
+        // 1. Читаем реальные превью VOKA из системных каналов и ленты "Смотреть дальше"
+        val providerItems = queryAllProgramsForKeyword(context, keywords, limit = 15)
         if (providerItems.isNotEmpty()) return providerItems
 
+        // 2. Если система закрыла доступ к TvProvider без ADB — выводим избранные каналы VOKA
         if (realVokaPkg.contains("voka", ignoreCase = true)) {
             val selectedChannels = ALL_VOKA_CHANNELS.filter { favChannelIds.contains(it.id) }
             return selectedChannels.map { ch ->
@@ -180,15 +188,17 @@ object TvContentRepository {
     }
 
     @SuppressLint("Range")
-    private fun queryProviderPrograms(
+    private fun queryAllProgramsForKeyword(
         context: Context,
-        targetPackages: List<String>,
+        keywords: List<String>,
         limit: Int
     ): List<ContentCardItem> {
         val result = mutableListOf<ContentCardItem>()
+        val cr = context.contentResolver
+
+        // Источник А: Системные каналы рекомендаций (PreviewPrograms)
         try {
-            val cr = context.contentResolver
-            val channelIds = mutableSetOf<Long>()
+            val channelMap = mutableMapOf<Long, String>()
             cr.query(
                 TvContractCompat.Channels.CONTENT_URI,
                 arrayOf(TvContractCompat.Channels._ID, TvContractCompat.Channels.COLUMN_PACKAGE_NAME),
@@ -199,13 +209,13 @@ object TvContentRepository {
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
                     val pkg = cursor.getString(1) ?: ""
-                    if (targetPackages.any { pkg.equals(it, ignoreCase = true) }) {
-                        channelIds.add(id)
+                    if (keywords.any { kw -> pkg.contains(kw, ignoreCase = true) }) {
+                        channelMap[id] = pkg
                     }
                 }
             }
 
-            if (channelIds.isNotEmpty()) {
+            if (channelMap.isNotEmpty()) {
                 cr.query(
                     TvContractCompat.PreviewPrograms.CONTENT_URI,
                     arrayOf(
@@ -222,7 +232,8 @@ object TvContentRepository {
                 )?.use { cursor ->
                     while (cursor.moveToNext()) {
                         val channelId = cursor.getLong(1)
-                        if (channelIds.contains(channelId)) {
+                        val pkg = channelMap[channelId]
+                        if (pkg != null) {
                             val progId = cursor.getLong(0).toString()
                             val title = cursor.getString(2) ?: "Видео"
                             val desc = cursor.getString(3) ?: ""
@@ -230,12 +241,12 @@ object TvContentRepository {
                             val intentUri = cursor.getString(5)
                             result.add(
                                 ContentCardItem(
-                                    id = "prog_$progId",
+                                    id = "prev_$progId",
                                     title = title,
                                     subtitle = desc,
                                     posterUri = poster,
                                     intentUri = intentUri,
-                                    fallbackPackage = targetPackages.first()
+                                    fallbackPackage = pkg
                                 )
                             )
                         }
@@ -244,7 +255,48 @@ object TvContentRepository {
             }
         } catch (_: Exception) {
         }
-        return result.take(limit)
+
+        // Источник Б: Общая лента "Смотреть дальше" (WatchNextPrograms)
+        try {
+            cr.query(
+                TvContractCompat.WatchNextPrograms.CONTENT_URI,
+                arrayOf(
+                    TvContractCompat.WatchNextPrograms._ID,
+                    TvContractCompat.WatchNextPrograms.COLUMN_PACKAGE_NAME,
+                    TvContractCompat.WatchNextPrograms.COLUMN_TITLE,
+                    TvContractCompat.WatchNextPrograms.COLUMN_SHORT_DESCRIPTION,
+                    TvContractCompat.WatchNextPrograms.COLUMN_POSTER_ART_URI,
+                    TvContractCompat.WatchNextPrograms.COLUMN_INTENT_URI
+                ),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val pkg = cursor.getString(1) ?: ""
+                    if (keywords.any { kw -> pkg.contains(kw, ignoreCase = true) }) {
+                        val progId = cursor.getLong(0).toString()
+                        val title = cursor.getString(2) ?: "Продолжить"
+                        val desc = cursor.getString(3) ?: ""
+                        val poster = cursor.getString(4)
+                        val intentUri = cursor.getString(5)
+                        result.add(
+                            ContentCardItem(
+                                id = "wn_$progId",
+                                title = title,
+                                subtitle = desc,
+                                posterUri = poster,
+                                intentUri = intentUri,
+                                fallbackPackage = pkg
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        return result.distinctBy { it.title }.take(limit)
     }
 
     fun openContentItem(context: Context, item: ContentCardItem) {
