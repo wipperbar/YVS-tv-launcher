@@ -1609,6 +1609,8 @@ fun LauncherSettingsDialog(
     onWallpaperChanged: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1617,11 +1619,11 @@ fun LauncherSettingsDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF090D16))
-                .padding(horizontal = 48.dp, vertical = 28.dp)
+                .padding(horizontal = 48.dp, vertical = 22.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1630,23 +1632,52 @@ fun LauncherSettingsDialog(
                 ) {
                     Text(
                         text = "Настройки YVS TV Launcher",
-                        fontSize = 26.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
-                    TvAirMouseButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                    ) { isActive ->
-                        Text(
-                            text = "✕ Закрыть",
-                            fontSize = 16.sp,
-                            color = Color.White,
-                            modifier = Modifier
-                                .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
-                                .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 20.dp, vertical = 10.dp)
-                        )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Кнопка активации перехвата кнопки "Домик" на Xiaomi / Android TV
+                        TvAirMouseButton(
+                            onClick = {
+                                try {
+                                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        ) { isActive ->
+                            Text(
+                                text = "⌂ Активировать кнопку «Домик»",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1565C0))
+                                    .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
+
+                        TvAirMouseButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        ) { isActive ->
+                            Text(
+                                text = "✕ Закрыть",
+                                fontSize = 15.sp,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
+                                    .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1662,6 +1693,7 @@ fun LauncherSettingsDialog(
     }
 }
 // === [КОНЕЦ БЛОКА 11] ===
+
 // === [БЛОК 12: НАСТРОЙКИ ГОРОДА ПОГОДЫ И ФОНОВОЙ КАРТИНКИ] ===
 @Composable
 fun WeatherAndWallpaperSettingsSection(
