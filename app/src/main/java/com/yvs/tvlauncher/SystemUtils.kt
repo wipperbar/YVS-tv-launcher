@@ -256,3 +256,34 @@ object SystemUtils {
     }
 }
 // === [КОНЕЦ БЛОКА 2] ===
+// === [БЛОК 3: ЧТЕНИЕ ТЕМПЕРАТУРЫ ЧИПСЕТА (CPU)] ===
+    fun getCpuTemperatureC(): Int? {
+        val paths = mutableListOf<String>()
+        for (i in 0..9) {
+            paths.add("/sys/class/thermal/thermal_zone$i/temp")
+            paths.add("/sys/devices/virtual/thermal/thermal_zone$i/temp")
+        }
+        paths.add("/sys/class/hwmon/hwmon0/temp1_input")
+        paths.add("/sys/class/hwmon/hwmon1/temp1_input")
+
+        for (path in paths) {
+            try {
+                val file = File(path)
+                if (file.exists() && file.canRead()) {
+                    val raw = file.readText().trim().toFloatOrNull() ?: continue
+                    val celsius = when {
+                        raw > 10000 -> (raw / 1000f).toInt()
+                        raw > 1000 -> (raw / 100f).toInt()
+                        raw > 150 -> (raw / 10f).toInt()
+                        else -> raw.toInt()
+                    }
+                    if (celsius in 20..115) {
+                        return celsius
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+// === [КОНЕЦ БЛОКА 3] ===
