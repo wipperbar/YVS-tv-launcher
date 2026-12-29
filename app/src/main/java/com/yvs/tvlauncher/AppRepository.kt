@@ -1,4 +1,4 @@
-// === [БЛОК 1: РЕПОЗИТОРИЙ ПРИЛОЖЕНИЙ, ПОРЯДОК И ИЗБРАННОЕ] ===
+// === [БЛОК 1: РЕПОЗИТОРИЙ ПРИЛОЖЕНИЙ, ЛЕНТЫ WEBOS И ВЕРХНЕГО ИЗБРАННОГО] ===
 package com.yvs.tvlauncher
 
 import android.content.Context
@@ -15,7 +15,8 @@ data class AppItem(
 
 object AppRepository {
     private const val PREFS_NAME = "yvs_launcher_prefs"
-    private const val KEY_FAVORITES_ORDER = "favorite_packages_ordered"
+    private const val KEY_DOCK_ORDER = "favorite_packages_ordered"
+    private const val KEY_TOP_FAVORITES = "top_favorites_ordered"
 
     fun getInstalledApps(context: Context): List<AppItem> {
         val pm = context.packageManager
@@ -48,41 +49,61 @@ object AppRepository {
         return appsMap.values.sortedBy { it.name.lowercase() }
     }
 
-    fun getFavoritePackages(context: Context, allApps: List<AppItem>): List<String> {
+    fun getDockPackages(context: Context, allApps: List<AppItem>): List<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedString = prefs.getString(KEY_FAVORITES_ORDER, null)
+        val savedString = prefs.getString(KEY_DOCK_ORDER, null)
         if (savedString != null) {
             return if (savedString.isEmpty()) emptyList() else savedString.split(",")
         }
-        return allApps.take(6).map { it.packageName }
+        return allApps.take(8).map { it.packageName }
     }
 
-    private fun saveFavoritesOrder(context: Context, list: List<String>) {
+    fun getTopFavoritePackages(context: Context, allApps: List<AppItem>): List<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedString = prefs.getString(KEY_TOP_FAVORITES, null)
+        if (savedString != null) {
+            return if (savedString.isEmpty()) emptyList() else savedString.split(",")
+        }
+        return allApps.take(4).map { it.packageName }
+    }
+
+    private fun saveList(context: Context, key: String, list: List<String>) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_FAVORITES_ORDER, list.joinToString(","))
+            .putString(key, list.joinToString(","))
             .apply()
     }
 
-    fun toggleFavorite(context: Context, packageName: String, currentFavorites: List<String>): List<String> {
-        val updated = currentFavorites.toMutableList()
-        if (updated.contains(packageName)) {
-            updated.remove(packageName)
-        } else {
-            updated.add(packageName)
-        }
-        saveFavoritesOrder(context, updated)
+    fun toggleDockApp(context: Context, packageName: String, currentList: List<String>): List<String> {
+        val updated = currentList.toMutableList()
+        if (updated.contains(packageName)) updated.remove(packageName) else updated.add(packageName)
+        saveList(context, KEY_DOCK_ORDER, updated)
         return updated
     }
 
-    fun moveFavorite(context: Context, packageName: String, direction: Int, currentFavorites: List<String>): List<String> {
-        val updated = currentFavorites.toMutableList()
+    fun toggleTopFavorite(context: Context, packageName: String, currentList: List<String>): List<String> {
+        val updated = currentList.toMutableList()
+        if (updated.contains(packageName)) updated.remove(packageName) else updated.add(packageName)
+        saveList(context, KEY_TOP_FAVORITES, updated)
+        return updated
+    }
+
+    fun moveDockApp(context: Context, packageName: String, direction: Int, currentList: List<String>): List<String> {
+        return moveInList(context, KEY_DOCK_ORDER, packageName, direction, currentList)
+    }
+
+    fun moveTopFavorite(context: Context, packageName: String, direction: Int, currentList: List<String>): List<String> {
+        return moveInList(context, KEY_TOP_FAVORITES, packageName, direction, currentList)
+    }
+
+    private fun moveInList(context: Context, key: String, packageName: String, direction: Int, currentList: List<String>): List<String> {
+        val updated = currentList.toMutableList()
         val index = updated.indexOf(packageName)
         val newIndex = index + direction
         if (index != -1 && newIndex in updated.indices) {
             val item = updated.removeAt(index)
             updated.add(newIndex, item)
-            saveFavoritesOrder(context, updated)
+            saveList(context, key, updated)
         }
         return updated
     }
