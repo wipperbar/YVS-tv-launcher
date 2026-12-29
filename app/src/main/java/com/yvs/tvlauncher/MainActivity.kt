@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -97,11 +98,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 // === [КОНЕЦ БЛОКА 1] ===
-// === [БЛОК 2: ГЛАВНЫЙ ЭКРАН И УПРАВЛЕНИЕ ОКНАМИ] ===
-enum class ListTarget { TOP_FAVORITES, BOTTOM_DOCK }
 
-data class ContextTarget(val app: AppItem, val target: ListTarget)
 
+// === [БЛОК 2 (ЧАСТЬ 1): СОСТОЯНИЯ И ПЕРЕХВАТ КНОПОК] ===
 @Composable
 fun YvsLauncherApp() {
     val context = LocalContext.current
@@ -110,18 +109,27 @@ fun YvsLauncherApp() {
     var dockPackages by remember {
         mutableStateOf(AppRepository.getDockPackages(context, allApps))
     }
-    var topFavoritePackages by remember {
-        mutableStateOf(AppRepository.getTopFavoritePackages(context, allApps))
+    var secondShelfPkg by remember {
+        mutableStateOf(TvContentRepository.getSecondShelfPackage(context, allApps))
+    }
+
+    val youtubeItems = remember(allApps) {
+        TvContentRepository.getYouTubeItems(context, allApps)
+    }
+    val secondShelfItems = remember(secondShelfPkg) {
+        TvContentRepository.getSecondShelfItems(context, secondShelfPkg)
     }
 
     var showAllAppsModal by remember { mutableStateOf(false) }
-    var editTargetModal by remember { mutableStateOf<ListTarget?>(null) }
-    var contextTarget by remember { mutableStateOf<ContextTarget?>(null) }
+    var showEditDockModal by remember { mutableStateOf(false) }
+    var showSelectShelfSourceModal by remember { mutableStateOf(false) }
+    var contextDockApp by remember { mutableStateOf<AppItem?>(null) }
 
     DisposableEffect(Unit) {
         MainActivity.onHomePressedCallback = {
-            contextTarget = null
-            editTargetModal = null
+            contextDockApp = null
+            showEditDockModal = false
+            showSelectShelfSourceModal = false
             showAllAppsModal = false
         }
         onDispose {
@@ -131,15 +139,18 @@ fun YvsLauncherApp() {
 
     BackHandler(enabled = true) {
         when {
-            contextTarget != null -> contextTarget = null
-            editTargetModal != null -> editTargetModal = null
+            contextDockApp != null -> contextDockApp = null
+            showSelectShelfSourceModal -> showSelectShelfSourceModal = false
+            showEditDockModal -> showEditDockModal = false
             showAllAppsModal -> showAllAppsModal = false
         }
     }
 
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
     val dockApps = remember(appMap, dockPackages) { dockPackages.mapNotNull { appMap[it] } }
-    val topFavoriteApps = remember(appMap, topFavoritePackages) { topFavoritePackages.mapNotNull { appMap[it] } }
+    val secondShelfAppName = remember(appMap, secondShelfPkg) {
+        appMap[secondShelfPkg]?.name ?: if (secondShelfPkg.contains("voka", true)) "VOKA" else "Избранное"
+    }
 
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
@@ -157,35 +168,47 @@ fun YvsLauncherApp() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 24.dp, bottom = 16.dp),
+                .padding(top = 18.dp, bottom = 0.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. Верхняя панель статуса
-            Box(modifier = Modifier.padding(horizontal = 40.dp)) {
+            Box(modifier = Modifier.padding(horizontal = 36.dp)) {
                 TopStatusBar(
                     onOpenSettings = { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                 )
             }
 
-            // 2. Отдельный блок "Избранное" над нижней лентой меню
-            TopFavoritesSection(
-                favoriteApps = topFavoriteApps,
-                onAppClick = { pkg -> AppRepository.launchApp(context, pkg) },
-                onAppLongClick = { app -> contextTarget = ContextTarget(app, ListTarget.TOP_FAVORITES) },
-                onAddClick = { editTargetModal = ListTarget.TOP_FAVORITES }
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ContentShelfRow(
+                    title = "YouTube • Часто просматриваемые",
+                    accentColor = Color(0xFFFF0000),
+                    items = youtubeItems,
+                    onItemClick = { item -> TvContentRepository.openContentItem(context, item) }
+                )
 
-            // 3. Нижняя наклонная лента в стиле LG webOS без отступов + зафиксированные "+" и "Все приложения"
+                ContentShelfRow(
+                    title = "$secondShelfAppName • Избранное",
+                    accentColor = Color(0xFF00B0FF),
+                    items = secondShelfItems,
+                    actionLabel = "Сменить программу",
+                    onActionClick = { showSelectShelfSourceModal = true },
+                    onItemClick = { item -> TvContentRepository.openContentItem(context, item) }
+                )
+            }
+
             WebOsBottomDock(
                 dockApps = dockApps,
                 onAppClick = { pkg -> AppRepository.launchApp(context, pkg) },
-                onAppLongClick = { app -> contextTarget = ContextTarget(app, ListTarget.BOTTOM_DOCK) },
-                onAddMoreClick = { editTargetModal = ListTarget.BOTTOM_DOCK },
+                onAppLongClick = { app -> contextDockApp = app },
+                onAddMoreClick = { showEditDockModal = true },
                 onAllAppsClick = { showAllAppsModal = true }
             )
         }
 
-        // Полноэкранное окно "Все приложения"
         if (showAllAppsModal) {
             AllAppsDialog(
                 apps = allApps,
@@ -197,66 +220,56 @@ fun YvsLauncherApp() {
             )
         }
 
-        // Полноэкранное окно выбора приложений для верхнего "Избранного" или нижней ленты
-        editTargetModal?.let { target ->
-            val currentSelection = if (target == ListTarget.TOP_FAVORITES) topFavoritePackages else dockPackages
-            val titleText = if (target == ListTarget.TOP_FAVORITES) {
-                "Выберите приложения для блока «Избранное»"
-            } else {
-                "Выберите приложения для нижней ленты"
-            }
+        if (showEditDockModal) {
             EditFavoritesDialog(
-                title = titleText,
+                title = "Выберите приложения для нижней ленты",
                 allApps = allApps,
-                selectedPackages = currentSelection,
+                selectedPackages = dockPackages,
                 onToggle = { pkg ->
-                    if (target == ListTarget.TOP_FAVORITES) {
-                        topFavoritePackages = AppRepository.toggleTopFavorite(context, pkg, topFavoritePackages)
-                    } else {
-                        dockPackages = AppRepository.toggleDockApp(context, pkg, dockPackages)
-                    }
+                    dockPackages = AppRepository.toggleDockApp(context, pkg, dockPackages)
                 },
-                onDismiss = { editTargetModal = null }
+                onDismiss = { showEditDockModal = false }
             )
         }
 
-        // Контекстное меню перемещения/удаления плитки
-        contextTarget?.let { item ->
+        if (showSelectShelfSourceModal) {
+            EditFavoritesDialog(
+                title = "Выберите программу для полки избранного (по умолчанию VOKA)",
+                allApps = allApps,
+                selectedPackages = listOf(secondShelfPkg),
+                onToggle = { pkg ->
+                    secondShelfPkg = pkg
+                    TvContentRepository.setSecondShelfPackage(context, pkg)
+                    showSelectShelfSourceModal = false
+                },
+                onDismiss = { showSelectShelfSourceModal = false }
+            )
+        }
+
+        contextDockApp?.let { targetApp ->
             AppContextMenuDialog(
-                app = item.app,
+                app = targetApp,
                 onMoveLeft = {
-                    if (item.target == ListTarget.TOP_FAVORITES) {
-                        topFavoritePackages = AppRepository.moveTopFavorite(context, item.app.packageName, -1, topFavoritePackages)
-                    } else {
-                        dockPackages = AppRepository.moveDockApp(context, item.app.packageName, -1, dockPackages)
-                    }
+                    dockPackages = AppRepository.moveDockApp(context, targetApp.packageName, -1, dockPackages)
                 },
                 onMoveRight = {
-                    if (item.target == ListTarget.TOP_FAVORITES) {
-                        topFavoritePackages = AppRepository.moveTopFavorite(context, item.app.packageName, 1, topFavoritePackages)
-                    } else {
-                        dockPackages = AppRepository.moveDockApp(context, item.app.packageName, 1, dockPackages)
-                    }
+                    dockPackages = AppRepository.moveDockApp(context, targetApp.packageName, 1, dockPackages)
                 },
                 onRemove = {
-                    if (item.target == ListTarget.TOP_FAVORITES) {
-                        topFavoritePackages = AppRepository.toggleTopFavorite(context, item.app.packageName, topFavoritePackages)
-                    } else {
-                        dockPackages = AppRepository.toggleDockApp(context, item.app.packageName, dockPackages)
-                    }
-                    contextTarget = null
+                    dockPackages = AppRepository.toggleDockApp(context, targetApp.packageName, dockPackages)
+                    contextDockApp = null
                 },
                 onAppInfo = {
-                    contextTarget = null
-                    AppRepository.openAppSettings(context, item.app.packageName)
+                    contextDockApp = null
+                    AppRepository.openAppSettings(context, targetApp.packageName)
                 },
-                onDismiss = { contextTarget = null }
+                onDismiss = { contextDockApp = null }
             )
         }
     }
 }
-// === [КОНЕЦ БЛОКА 2] ===
-// === [БЛОК 3: ВЕРХНЯЯ ПАНЕЛЬ И ОТДЕЛЬНЫЙ БЛОК «ИЗБРАННОЕ»] ===
+
+// === [БЛОК 3: ВЕРХНЯЯ ПАНЕЛЬ ЧАСОВ И РЯД ПОЛКИ] ===
 @Composable
 fun TopStatusBar(onOpenSettings: () -> Unit) {
     var currentTime by remember { mutableStateOf("") }
@@ -280,36 +293,36 @@ fun TopStatusBar(onOpenSettings: () -> Unit) {
     ) {
         Row(
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = currentTime,
-                fontSize = 36.sp,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.Light,
                 color = Color.White
             )
             Text(
                 text = currentDate,
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 color = Color(0xFF94A3B8),
-                modifier = Modifier.padding(bottom = 6.dp)
+                modifier = Modifier.padding(bottom = 5.dp)
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Wifi,
                 contentDescription = "Wi-Fi",
                 tint = Color.White,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
             TvAirMouseButton(
                 onClick = onOpenSettings,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(50))
             ) { isActive ->
                 Box(
@@ -322,7 +335,7 @@ fun TopStatusBar(onOpenSettings: () -> Unit) {
                         imageVector = Icons.Default.Settings,
                         contentDescription = "Настройки",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -331,27 +344,59 @@ fun TopStatusBar(onOpenSettings: () -> Unit) {
 }
 
 @Composable
-fun TopFavoritesSection(
-    favoriteApps: List<AppItem>,
-    onAppClick: (String) -> Unit,
-    onAppLongClick: (AppItem) -> Unit,
-    onAddClick: () -> Unit
+fun ContentShelfRow(
+    title: String,
+    accentColor: Color,
+    items: List<ContentCardItem>,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+    onItemClick: (ContentCardItem) -> Unit
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 40.dp)
-    ) {
-        Text(
-            text = "Избранное",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = Color(0xFFE2E8F0),
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(16.dp)
+                        .background(accentColor, shape = RoundedCornerShape(2.dp))
+                )
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
+                )
+            }
+
+            if (actionLabel != null && onActionClick != null) {
+                TvAirMouseButton(
+                    onClick = onActionClick,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                ) { isActive ->
+                    Text(
+                        text = actionLabel,
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        modifier = Modifier
+                            .background(if (isActive) Color(0xFF0288D1) else Color(0x26FFFFFF))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
 
         LazyRow(
             state = listState,
@@ -363,88 +408,113 @@ fun TopFavoritesSection(
                         coroutineScope.launch { listState.scrollBy(-delta) }
                     }
                 ),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(favoriteApps, key = { "top_${it.packageName}" }) { app ->
-                TopFavoriteCard(
-                    title = app.name,
-                    onClick = { onAppClick(app.packageName) },
-                    onLongClick = { onAppLongClick(app) }
-                ) {
-                    Image(
-                        painter = rememberAsyncImagePainter(app.icon),
-                        contentDescription = app.name,
-                        modifier = Modifier.size(42.dp)
-                    )
-                }
-            }
-
-            item {
-                TopFavoriteCard(
-                    title = "Добавить",
-                    onClick = onAddClick
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Добавить в избранное",
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
+            items(items, key = { it.id }) { card ->
+                ContentPosterCard(
+                    item = card,
+                    accentColor = accentColor,
+                    onClick = { onItemClick(card) }
+                )
             }
         }
     }
 }
 
+
+// === [БЛОК 3: КАРТОЧКА ВИДЕО/ФИЛЬМА С ОБЛОЖКОЙ] ===
 @Composable
-fun TopFavoriteCard(
-    title: String,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    iconContent: @Composable () -> Unit
+fun ContentPosterCard(
+    item: ContentCardItem,
+    accentColor: Color,
+    onClick: () -> Unit
 ) {
     TvAirMouseButton(
         onClick = onClick,
-        onLongClick = onLongClick,
         modifier = Modifier
-            .width(156.dp)
-            .height(76.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .width(196.dp)
+            .height(106.dp)
+            .clip(RoundedCornerShape(12.dp))
     ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.06f else 1.0f, label = "favScale")
-        Row(
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.06f else 1.0f, label = "cardScale")
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .background(if (isActive) Color(0xFF28354D) else Color(0xCC161E2E))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF182234), Color(0xFF0F1624))
+                    )
+                )
                 .border(
                     width = if (isActive) 2.5.dp else 1.dp,
-                    color = if (isActive) Color(0xFF38BDF8) else Color(0x22FFFFFF),
-                    shape = RoundedCornerShape(14.dp)
+                    color = if (isActive) Color.White else Color(0x28FFFFFF),
+                    shape = RoundedCornerShape(12.dp)
                 )
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                iconContent()
+            if (!item.posterUri.isNullOrEmpty()) {
+                Image(
+                    painter = rememberAsyncImagePainter(item.posterUri),
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color(0xDD080B12))
+                            )
+                        )
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.PlayCircleFilled,
+                    contentDescription = null,
+                    tint = accentColor.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .size(46.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                )
             }
-            Text(
-                text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.subtitle.isNotEmpty()) {
+                    Text(
+                        text = item.subtitle,
+                        fontSize = 11.sp,
+                        color = Color(0xFFCBD5E1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
-// === [КОНЕЦ БЛОКА 3] ===
+// === [КОНЕЦ блока 3] ===
+
+
+
+
+
 // === [БЛОК 4: НИЖНИЙ ДОК В СТИЛЕ LG WEBOS (НАКЛОННЫЕ ЛЕНТЫ ВПЛОТНУЮ)] ===
 @Composable
 fun WebOsBottomDock(
