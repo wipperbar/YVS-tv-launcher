@@ -1,11 +1,15 @@
-// === [БЛОК 1: ПЕРЕХВАТ ДОМАШНЕГО ЭКРАНА XIAOMI И АВТОЗАПУСК] ===
+// === [БЛОК 1: ЗАЩИЩЕННЫЙ ПЕРЕХВАТ ДОМИКА И АВТОЗАПУСК НА XIAOMI TV] ===
 package com.yvs.tvlauncher
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -17,7 +21,8 @@ class HomeButtonService : AccessibilityService() {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_ON || intent?.action == Intent.ACTION_USER_PRESENT) {
+            val act = intent?.action ?: return
+            if (act == Intent.ACTION_SCREEN_ON || act == Intent.ACTION_USER_PRESENT) {
                 triggerHomeWithRetry()
             }
         }
@@ -25,11 +30,17 @@ class HomeButtonService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        promoteToForeground()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
-        registerReceiver(screenReceiver, filter)
+        try {
+            registerReceiver(screenReceiver, filter)
+        } catch (_: Exception) {
+        }
+        // Сразу при включении службы открываем наш лаунчер
+        triggerHomeWithRetry()
     }
 
     override fun onDestroy() {
@@ -46,7 +57,7 @@ class HomeButtonService : AccessibilityService() {
 
         if (isStockHomePackage(eventPkg) || isStockHomePackage(rootPkg)) {
             val now = System.currentTimeMillis()
-            if (now - lastTriggerTime > 300L) {
+            if (now - lastTriggerTime > 250L) {
                 lastTriggerTime = now
                 triggerHomeWithRetry()
             }
@@ -64,9 +75,32 @@ class HomeButtonService : AccessibilityService() {
     override fun onInterrupt() {
     }
 
+    private fun promoteToForeground() {
+        try {
+            val channelId = "yvs_home_guard"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val channel = NotificationChannel(
+                    channelId,
+                    "YVS Launcher Service",
+                    NotificationManager.IMPORTANCE_MIN
+                )
+                nm.createNotificationChannel(channel)
+                val notif = Notification.Builder(this, channelId)
+                    .setContentTitle("YVS TV Launcher")
+                    .setContentText("Служба кнопки Домик активна")
+                    .setSmallIcon(android.R.drawable.ic_menu_compass)
+                    .build()
+                startForeground(101, notif)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun triggerHomeWithRetry() {
         launchOwnHome()
-        handler.postDelayed({ launchOwnHome() }, 180L)
+        handler.postDelayed({ launchOwnHome() }, 150L)
+        handler.postDelayed({ launchOwnHome() }, 400L)
     }
 
     private fun launchOwnHome() {
