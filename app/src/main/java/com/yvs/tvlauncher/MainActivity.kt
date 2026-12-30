@@ -2070,13 +2070,14 @@ fun KhlDetailsDialog(
     var selectedSection by remember { mutableIntStateOf(0) }
 
     val targetUrl = remember(selectedSection) {
-        val scheme = "https"
+        val host = "championat.com"
         when (selectedSection) {
-            0 -> "$scheme://https://championat.com"
-            1 -> "$scheme://https://championat.com"
-            else -> "$scheme://news.by/tv/belarus-5"
+            0 -> "https://www.$host/stat/hockey/#2026-12-30"
+            1 -> "https://www.$host/hockey/_superleague/tournament/6646/table/"
+            else -> "https://news.by"
         }
     }
+
 
     Dialog(
         onDismissRequest = onDismiss,
