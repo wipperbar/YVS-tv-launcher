@@ -271,7 +271,6 @@ object SystemUtils {
     }
 // === [КОНЕЦ БЛОКА 3] ===
 
-
 // === [БЛОК 4: ИСТОЧНИК СИГНАЛА (ВХОДЫ), УВЕДОМЛЕНИЯ, USB И ПРОФИЛЬ] ===
     private const val KEY_PROFILE_NAME = "user_profile_name"
 
@@ -288,38 +287,36 @@ object SystemUtils {
             .apply()
     }
 
-    // Открытие системного меню «Источник сигнала» (HDMI / AV) без resolveActivity
+    // Переключение на следующий или выбранный вход HDMI через системный TvInputManager
     fun openTvInputs(context: Context) {
-        // 1. Системные широковещательные команды Xiaomi TV для вызова меню портов HDMI
-        val broadcasts = listOf(
-            "com.xiaomi.mitv.tvplayer.action.SHOW_SOURCE_LIST",
-            "com.xiaomi.mitv.action.SHOW_INPUT_SOURCE",
-            "android.intent.action.TV_INPUT_BUTTON"
-        )
-        for (action in broadcasts) {
-            try {
-                context.sendBroadcast(Intent(action))
-            } catch (_: Exception) {
+        try {
+            val tvManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? android.media.tv.TvInputManager
+            val inputs = tvManager?.tvInputList?.filter { it.isPassthroughInput } ?: emptyList()
+            if (inputs.isNotEmpty()) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val lastIdx = prefs.getInt("last_hdmi_idx", -1)
+                val nextIdx = (lastIdx + 1) % inputs.size
+                prefs.edit().putInt("last_hdmi_idx", nextIdx).apply()
+
+                val targetInput = inputs[nextIdx]
+                val uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(targetInput.id)
+                val viewIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+                return
             }
+        } catch (_: Exception) {
         }
 
-        // 2. Прямой запуск системного диалога входов Google TV / Xiaomi TV
-        val intents = listOf(
-            Intent("com.google.android.tv.action.OPEN_INPUT_PICKER"),
+        val fallbackIntents = listOf(
             Intent("com.android.tv.action.OPEN_INPUT_PICKER"),
+            Intent("com.google.android.tv.action.OPEN_INPUT_PICKER"),
             Intent().apply {
-                setClassName("com.google.android.tv", "com.android.tv.MainActivity").apply {
-                    putExtra("com.android.tv.action.OPEN_INPUT_PICKER", true)
-                }
-            },
-            Intent().apply {
-                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.ui.source.SourceActivity")
-            },
-            Intent().apply {
-                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.SourceSelectActivity")
+                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.MainActivity")
             }
         )
-        for (intent in intents) {
+        for (intent in fallbackIntents) {
             try {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
@@ -327,32 +324,17 @@ object SystemUtils {
             } catch (_: Exception) {
             }
         }
-
-        // 3. Запасной вариант — системная клавиша INPUT с пульта (KEYCODE_TV_INPUT = 178)
-        try {
-            val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_TV_INPUT)
-            val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_TV_INPUT)
-            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-            audioManager.dispatchMediaKeyEvent(down)
-            audioManager.dispatchMediaKeyEvent(up)
-        } catch (_: Exception) {
-        }
     }
 
-    // Открытие системного окна уведомлений Google TV / Xiaomi TV
+    // Открытие системного раздела Уведомления / Справка об устройстве ТВ
     fun openNotifications(context: Context) {
         val intents = listOf(
-            Intent("com.google.android.apps.tv.launcherx.NOTIFICATIONS"),
-            Intent().apply {
-                setClassName("com.google.android.apps.tv.launcherx", "com.google.android.apps.tv.launcherx.notifications.NotificationsActivity")
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
             },
-            Intent().apply {
-                setClassName("com.google.android.tvlauncher", "com.google.android.tvlauncher.notifications.NotificationsActivity")
-            },
-            Intent().apply {
-                setClassName("com.android.tv.settings", "com.android.tv.settings.device.apps.NotificationsActivity")
-            },
-            Intent(android.provider.Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS)
+            Intent("android.settings.NOTIFICATION_ASSISTANT_SETTINGS"),
+            Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS),
+            Intent(android.provider.Settings.ACTION_SETTINGS)
         )
         for (intent in intents) {
             try {
@@ -389,6 +371,7 @@ object SystemUtils {
         }
     }
 // === [КОНЕЦ БЛОКА 4] ===
+
 
 
 
