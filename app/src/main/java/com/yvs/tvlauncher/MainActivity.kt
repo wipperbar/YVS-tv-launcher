@@ -518,237 +518,61 @@ fun LeftUtilityStrip(
 
 
 
-// === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI И 3 ПЛИТКИ YOUTUBE] ===
+// === [БЛОК 5: КНОПКА-ПЛИТКА ЛЕВОЙ ВЕРТИКАЛЬНОЙ ПОЛОСЫ] ===
 @Composable
-fun TopStatusBar(
-    onOpenLauncherSettings: () -> Unit,
-    onOpenTvSettings: () -> Unit
-) {
-    val context = LocalContext.current
-    val profileName = remember { SystemUtils.getProfileName(context) }
-    var currentTime by remember { mutableStateOf("") }
-    var currentDate by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val dateFormat = SimpleDateFormat("EE, d MMM.", Locale("ru"))
-        while (true) {
-            val now = Date()
-            currentTime = timeFormat.format(now)
-            currentDate = dateFormat.format(now).replaceFirstChar { it.uppercase() }
-            delay(1000L)
-        }
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(top = 6.dp)
-        ) {
-            Text(
-                text = currentTime,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Light,
-                color = Color.White
-            )
-            Text(
-                text = currentDate,
-                fontSize = 14.sp,
-                color = Color(0xFF94A3B8),
-                modifier = Modifier.padding(bottom = 5.dp)
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            XiaomiCircleActionButton(
-                icon = Icons.Default.Notifications,
-                label = "Уведомления",
-                onClick = { SystemUtils.openNotifications(context) }
-            )
-
-            XiaomiCircleActionButton(
-                icon = Icons.Default.Input,
-                label = "Входы",
-                onClick = { SystemUtils.openTvInputs(context) }
-            )
-
-            XiaomiCircleActionButton(
-                icon = Icons.Default.Usb,
-                label = "USB",
-                onClick = { SystemUtils.openUsbStorage(context) }
-            )
-
-            XiaomiCircleActionButton(
-                icon = Icons.Default.Settings,
-                label = "Настройки",
-                onClick = onOpenTvSettings
-            )
-
-            XiaomiCircleActionButton(
-                icon = Icons.Default.Tune,
-                label = "Меню",
-                onClick = onOpenLauncherSettings
-            )
-
-            XiaomiProfileButton(
-                profileName = profileName,
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        })
-                    } catch (_: Exception) {
-                        onOpenTvSettings()
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-fun XiaomiCircleActionButton(
+fun UtilityStripTile(
     icon: ImageVector,
-    label: String,
+    iconTint: Color,
+    mainText: String,
+    subText: String,
+    activeBgColor: Color = Color(0xFF0288D1),
     onClick: () -> Unit
 ) {
-    TvAirMouseButton(onClick = onClick) { isActive ->
+    TvAirMouseButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+    ) { isActive ->
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(74.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isActive) Color.White else Color(0x1FFFFFFF)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (isActive) Color(0xFF0F172A) else Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            if (isActive) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = label,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun XiaomiProfileButton(
-    profileName: String,
-    onClick: () -> Unit
-) {
-    val initial = profileName.firstOrNull()?.uppercase() ?: "X"
-    TvAirMouseButton(onClick = onClick) { isActive ->
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.width(86.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (isActive) Color.White else Color.Transparent),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF7E57C2)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = initial,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-            if (isActive) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = profileName,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun YouTubeThreeTileShelf(
-    items: List<ContentCardItem>,
-    onItemClick: (ContentCardItem) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .background(if (isActive) activeBgColor else Color(0x22FFFFFF))
+                .border(
+                    width = if (isActive) 2.5.dp else 1.dp,
+                    color = if (isActive) Color.White else Color(0x22FFFFFF),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .height(16.dp)
-                    .background(Color(0xFFFF0000), shape = RoundedCornerShape(2.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = subText,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = mainText,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                textAlign = TextAlign.Center
             )
             Text(
-                text = "YouTube • Часто просматриваемые",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                text = subText,
+                fontSize = 9.sp,
+                color = Color(0xFFCBD5E1),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items.take(3).forEach { card ->
-                ContentPosterCard(
-                    item = card,
-                    accentColor = Color(0xFFFF0000),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(114.dp),
-                    onClick = { onItemClick(card) }
-                )
-            }
         }
     }
 }
 // === [КОНЕЦ БЛОКА 5] ===
+
 
 
 // === [БЛОК 6: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI] ===
@@ -2492,4 +2316,267 @@ fun KhlStandingsTableView(rows: List<KhlStandingRow>) {
     }
 }
 // === [КОНЕЦ БЛОКА 15] ===
+
+// === [БЛОК 16: НИЖНЯЯ НАКЛОННАЯ ЛЕНТА LG WEBOS И ГЕОМЕТРИЯ] ===
+@Composable
+fun WebOsBottomDock(
+    dockApps: List<AppItem>,
+    onAppClick: (String) -> Unit,
+    onAppLongClick: (AppItem) -> Unit,
+    onAddMoreClick: () -> Unit,
+    onAllAppsClick: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val totalRibbonItems = dockApps.size + 2
+
+    val draggableState = rememberDraggableState { delta ->
+        coroutineScope.launch { listState.scrollBy(-delta) }
+    }
+
+    val scrollLeft: () -> Unit = {
+        coroutineScope.launch {
+            val target = (listState.firstVisibleItemIndex - 2).coerceAtLeast(0)
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    val scrollRight: () -> Unit = {
+        coroutineScope.launch {
+            val target = (listState.firstVisibleItemIndex + 2).coerceAtMost((totalRibbonItems - 1).coerceAtLeast(0))
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    val tileColors = remember {
+        listOf(
+            Color(0xFF0078D7), Color(0xFF00B294), Color(0xFFE81123), Color(0xFF881798),
+            Color(0xFFFF8C00), Color(0xFF107C10), Color(0xFF0099BC), Color(0xFFE3008C)
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(145.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        WebOsArrowButton(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            contentDescription = "Влево",
+            onClick = scrollLeft
+        )
+
+        LazyRow(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .draggable(orientation = Orientation.Horizontal, state = draggableState),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy((-10).dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            itemsIndexed(dockApps, key = { _, app -> app.packageName }) { index, app ->
+                val bgColor = tileColors[index % tileColors.size]
+                WebOsRibbonTile(
+                    title = app.name,
+                    backgroundColor = bgColor,
+                    onClick = { onAppClick(app.packageName) },
+                    onLongClick = { onAppLongClick(app) }
+                ) {
+                    Image(
+                        painter = rememberAsyncImagePainter(app.icon),
+                        contentDescription = app.name,
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
+            }
+
+            item(key = "add_more_btn") {
+                WebOsRibbonTile(
+                    title = "Добавить",
+                    backgroundColor = Color(0xFF283548),
+                    onClick = onAddMoreClick
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Добавить",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+
+            item(key = "all_apps_btn") {
+                WebOsRibbonTile(
+                    title = "Все программы",
+                    backgroundColor = Color(0xFF3E4C63),
+                    onClick = onAllAppsClick
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = "Все программы",
+                        tint = Color.White,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
+            }
+        }
+
+        WebOsArrowButton(
+            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Вправо",
+            onClick = scrollRight
+        )
+    }
+}
+
+class WebOsSlantShape(private val slantPx: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path().apply {
+            moveTo(slantPx, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width - slantPx, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+// === [КОНЕЦ БЛОКА 16] ===
+// === [БЛОК 17: КНОПКИ ПУЛЬТА, АЭРОМЫШИ И НАКЛОННЫЕ ПЛИТКИ WEBOS] ===
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TvAirMouseButton(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable (isActive: Boolean) -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isActive = isFocused || isHovered
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isHovered) {
+        if (isHovered) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .focusable(interactionSource = interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        content(isActive)
+    }
+}
+
+@Composable
+fun WebOsRibbonTile(
+    title: String,
+    backgroundColor: Color,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    iconContent: @Composable () -> Unit
+) {
+    TvAirMouseButton(
+        onClick = onClick,
+        onLongClick = onLongClick
+    ) { isActive ->
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.15f else 1.0f, label = "scale")
+        val offsetY by animateFloatAsState(targetValue = if (isActive) -14f else 0f, label = "offsetY")
+        val slantShape = remember { WebOsSlantShape(slantPx = 24f) }
+
+        Box(
+            modifier = Modifier
+                .zIndex(if (isActive) 10f else 1f)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = offsetY
+                    transformOrigin = TransformOrigin(0.5f, 1.0f)
+                }
+                .width(126.dp)
+                .height(106.dp)
+                .clip(slantShape)
+                .background(backgroundColor)
+                .border(
+                    width = if (isActive) 4.dp else 1.dp,
+                    color = if (isActive) Color.White else Color(0x33FFFFFF),
+                    shape = slantShape
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    iconContent()
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun WebOsArrowButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    TvAirMouseButton(
+        onClick = onClick,
+        modifier = Modifier
+            .padding(bottom = 26.dp)
+            .size(44.dp)
+            .clip(RoundedCornerShape(50))
+    ) { isActive ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isActive) Color(0xFF0288D1) else Color(0x33FFFFFF))
+                .border(
+                    width = if (isActive) 3.dp else 1.dp,
+                    color = if (isActive) Color.White else Color(0x44FFFFFF),
+                    shape = RoundedCornerShape(50)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 17] ===
 
