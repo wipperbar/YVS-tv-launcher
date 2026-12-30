@@ -1,4 +1,4 @@
-// === [БЛОК 1: ПЕРЕХВАТ КНОПКИ «ДОМИК» И АВТОЗАПУСК ПРИ ВКЛЮЧЕНИИ ТВ] ===
+// === [БЛОК 1: ПЕРЕХВАТ ДОМАШНЕГО ЭКРАНА XIAOMI И АВТОЗАПУСК] ===
 package com.yvs.tvlauncher
 
 import android.accessibilityservice.AccessibilityService
@@ -8,21 +8,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
 class HomeButtonService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastTriggerTime = 0L
-
-    private val stockLaunchers = setOf(
-        "com.google.android.tvlauncher",
-        "com.google.android.apps.tv.launcherx",
-        "com.mitv.tvhome.atv",
-        "com.xiaomi.mitv.tvhome",
-        "com.xiaomi.tv.launcher"
-    )
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -49,25 +40,25 @@ class HomeButtonService : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_HOME) {
-            if (event.action == KeyEvent.ACTION_UP) {
-                triggerHomeWithRetry()
-            }
-            return true
-        }
-        return super.onKeyEvent(event)
-    }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
-        if (stockLaunchers.contains(pkg)) {
+        val eventPkg = event?.packageName?.toString() ?: ""
+        val rootPkg = try { rootInActiveWindow?.packageName?.toString() ?: "" } catch (_: Exception) { "" }
+
+        if (isStockHomePackage(eventPkg) || isStockHomePackage(rootPkg)) {
             val now = System.currentTimeMillis()
-            if (now - lastTriggerTime > 350L) {
+            if (now - lastTriggerTime > 300L) {
                 lastTriggerTime = now
                 triggerHomeWithRetry()
             }
         }
+    }
+
+    private fun isStockHomePackage(pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == packageName) return false
+        return pkg.contains("tvlauncher", ignoreCase = true) ||
+            pkg.contains("launcherx", ignoreCase = true) ||
+            pkg.contains("tvhome", ignoreCase = true) ||
+            pkg == "com.android.tv.launcher"
     }
 
     override fun onInterrupt() {
@@ -76,7 +67,6 @@ class HomeButtonService : AccessibilityService() {
     private fun triggerHomeWithRetry() {
         launchOwnHome()
         handler.postDelayed({ launchOwnHome() }, 180L)
-        handler.postDelayed({ launchOwnHome() }, 450L)
     }
 
     private fun launchOwnHome() {
@@ -97,3 +87,4 @@ class HomeButtonService : AccessibilityService() {
     }
 }
 // === [КОНЕЦ БЛОКА 1] ===
+
