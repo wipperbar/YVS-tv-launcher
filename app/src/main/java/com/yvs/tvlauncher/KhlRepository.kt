@@ -1,4 +1,4 @@
-// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА МАТЧЕЙ ПО ДАТЕ ИЗ API-SPORTS] ===
+// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА МАТЧЕЙ ПО ДАТЕ И СЕЗОНУ] ===
 package com.yvs.tvlauncher
 
 import android.content.Context
@@ -125,7 +125,7 @@ object KhlRepository {
         val datesToQuery = listOf(todayStr to "Сегодня", yesterdayStr to "Вчера")
 
         for ((dateParam, dayLabel) in datesToQuery) {
-            val json = callApiSports("games?league=35&date=$dateParam") ?: continue
+            val json = callApiSports("games?league=35&season=2026&date=$dateParam") ?: continue
             val response = json.optJSONArray("response") ?: continue
 
             for (i in 0 until response.length()) {
@@ -190,6 +190,7 @@ object KhlRepository {
         return result
     }
 // === [КОНЕЦ БЛОКА 1] ===
+
 
 
 // === [БЛОК 2: ТУРНИРНАЯ ТАБЛИЦА КХЛ (ЗАПАД / ВОСТОК) И ПЕРЕВОД КОМАНД] ===
