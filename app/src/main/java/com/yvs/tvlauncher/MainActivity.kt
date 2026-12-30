@@ -106,18 +106,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 // === [КОНЕЦ БЛОКА 1] ===
-// === [БЛОК 2: ГЛАВНЫЙ ЭКРАН И ОСНОВНОЙ КАРКАС] ===
+
+
+// === [БЛОК 2: ГЛАВНЫЙ ЭКРАН И ОСНОВНОЙ КАРКАС (СЕТКА ИЗ 6 ПЛИТОК)] ===
 @Composable
 fun YvsLauncherApp() {
     val context = LocalContext.current
     val allApps = remember { AppRepository.getInstalledApps(context) }
 
     var dockPackages by remember { mutableStateOf(AppRepository.getDockPackages(context, allApps)) }
-    var secondShelfPkg by remember { mutableStateOf(TvContentRepository.getSecondShelfPackage(context, allApps)) }
-    var vokaFavChannelIds by remember { mutableStateOf(TvContentRepository.getFavoriteVokaChannelIds(context)) }
+    var customSlots by remember { mutableStateOf(KhlRepository.getCustomSlots(context)) }
     var wallpaperPath by remember { mutableStateOf(SystemUtils.getSavedWallpaperPath(context)) }
     var weatherData by remember { mutableStateOf<WeatherData?>(null) }
+    var khlData by remember { mutableStateOf<KhlDashboardData?>(null) }
 
+    // Загрузка погоды (раз в 30 мин) и данных КХЛ (раз в 15 мин)
     LaunchedEffect(Unit) {
         while (true) {
             weatherData = SystemUtils.fetchWeather(context)
@@ -125,16 +128,18 @@ fun YvsLauncherApp() {
         }
     }
 
-    val youtubeItems = remember(allApps) { TvContentRepository.getYouTubeItems(context, allApps) }
-    val secondShelfItems = remember(secondShelfPkg, vokaFavChannelIds) {
-        TvContentRepository.getSecondShelfItems(context, secondShelfPkg, allApps, vokaFavChannelIds)
+    LaunchedEffect(Unit) {
+        while (true) {
+            khlData = KhlRepository.fetchKhlData()
+            delay(15 * 60 * 1000L)
+        }
     }
 
     var showAllAppsModal by remember { mutableStateOf(false) }
     var showEditDockModal by remember { mutableStateOf(false) }
-    var showSelectShelfSourceModal by remember { mutableStateOf(false) }
-    var showVokaChannelsModal by remember { mutableStateOf(false) }
     var showLauncherSettingsModal by remember { mutableStateOf(false) }
+    var showKhlModal by remember { mutableStateOf(false) }
+    var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
     var contextDockApp by remember { mutableStateOf<AppItem?>(null) }
 
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -157,9 +162,9 @@ fun YvsLauncherApp() {
     DisposableEffect(Unit) {
         MainActivity.onHomePressedCallback = {
             contextDockApp = null
+            editingSlotIndex = null
+            showKhlModal = false
             showEditDockModal = false
-            showSelectShelfSourceModal = false
-            showVokaChannelsModal = false
             showLauncherSettingsModal = false
             showAllAppsModal = false
         }
@@ -169,8 +174,8 @@ fun YvsLauncherApp() {
     BackHandler(enabled = true) {
         when {
             contextDockApp != null -> contextDockApp = null
-            showVokaChannelsModal -> showVokaChannelsModal = false
-            showSelectShelfSourceModal -> showSelectShelfSourceModal = false
+            editingSlotIndex != null -> editingSlotIndex = null
+            showKhlModal -> showKhlModal = false
             showLauncherSettingsModal -> showLauncherSettingsModal = false
             showEditDockModal -> showEditDockModal = false
             showAllAppsModal -> showAllAppsModal = false
@@ -179,10 +184,13 @@ fun YvsLauncherApp() {
 
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
     val dockApps = remember(appMap, dockPackages) { dockPackages.mapNotNull { appMap[it] } }
-    val isVokaSelected = secondShelfPkg.contains("voka", ignoreCase = true)
-    val secondShelfAppName = remember(appMap, secondShelfPkg) {
-        appMap[secondShelfPkg]?.name ?: if (isVokaSelected) "VOKA" else "Избранное"
+
+    val ytPkg = remember(allApps) {
+        allApps.firstOrNull {
+            it.packageName.contains("youtube", true) || it.packageName.contains("smarttube", true)
+        }?.packageName ?: "com.google.android.youtube.tv"
     }
+    val vokaPkg = remember(allApps) { TvContentRepository.findInstalledVokaPackage(allApps) }
 
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(Color(0xFF090D16), Color(0xFF131B2E), Color(0xFF0A0E17))
@@ -220,7 +228,7 @@ fun YvsLauncherApp() {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(top = 16.dp, bottom = 0.dp),
+                    .padding(top = 14.dp, bottom = 0.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Box(modifier = Modifier.padding(horizontal = 28.dp)) {
@@ -230,28 +238,25 @@ fun YvsLauncherApp() {
                     )
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    YouTubeThreeTileShelf(
-                        items = youtubeItems,
-                        onItemClick = { item -> TvContentRepository.openContentItem(context, item) }
-                    )
-
-                    ContentShelfRow(
-                        title = "$secondShelfAppName • Избранные каналы",
-                        accentColor = Color(0xFF00B0FF),
-                        items = secondShelfItems,
-                        actionLabel = if (isVokaSelected) "Каналы ★" else "Сменить программу",
-                        secondaryActionLabel = if (isVokaSelected) "Другая программа" else null,
-                        onActionClick = {
-                            if (isVokaSelected) showVokaChannelsModal = true else showSelectShelfSourceModal = true
+                // СЕТКА ИЗ 6 КРУПНЫХ ПЛИТОК (1 ряд: YouTube, VOKA, КХЛ; 2 ряд: 3 слота приложений)
+                Box(modifier = Modifier.padding(horizontal = 28.dp)) {
+                    MainSixTileGrid(
+                        ytApp = appMap[ytPkg],
+                        vokaApp = appMap[vokaPkg],
+                        khlData = khlData,
+                        customSlots = customSlots,
+                        appMap = appMap,
+                        onOpenYouTube = { AppRepository.launchApp(context, ytPkg) },
+                        onOpenVoka = { AppRepository.launchApp(context, vokaPkg) },
+                        onOpenKhlDetails = { showKhlModal = true },
+                        onSlotClick = { idx, pkg ->
+                            if (pkg != null) {
+                                AppRepository.launchApp(context, pkg)
+                            } else {
+                                editingSlotIndex = idx
+                            }
                         },
-                        onSecondaryActionClick = { showSelectShelfSourceModal = true },
-                        onItemClick = { item -> TvContentRepository.openContentItem(context, item) }
+                        onSlotLongClick = { idx -> editingSlotIndex = idx }
                     )
                 }
 
@@ -268,54 +273,61 @@ fun YvsLauncherApp() {
         LauncherModalsHost(
             allApps = allApps,
             dockPackages = dockPackages,
-            secondShelfPkg = secondShelfPkg,
-            vokaFavChannelIds = vokaFavChannelIds,
             weatherData = weatherData,
+            khlData = khlData,
             showAllAppsModal = showAllAppsModal,
             showEditDockModal = showEditDockModal,
-            showSelectShelfSourceModal = showSelectShelfSourceModal,
-            showVokaChannelsModal = showVokaChannelsModal,
             showLauncherSettingsModal = showLauncherSettingsModal,
+            showKhlModal = showKhlModal,
+            editingSlotIndex = editingSlotIndex,
+            customSlots = customSlots,
             contextDockApp = contextDockApp,
+            vokaPackageName = vokaPkg,
             onUpdateDockPackages = { dockPackages = it },
-            onUpdateSecondShelfPkg = { secondShelfPkg = it },
-            onUpdateVokaChannels = { vokaFavChannelIds = it },
+            onUpdateSlot = { idx, pkg ->
+                KhlRepository.setCustomSlot(context, idx, pkg)
+                customSlots = KhlRepository.getCustomSlots(context)
+                editingSlotIndex = null
+            },
             onUpdateWeather = { weatherData = it },
             onUpdateWallpaper = { wallpaperPath = it },
             onCloseAllApps = { showAllAppsModal = false },
             onCloseEditDock = { showEditDockModal = false },
-            onCloseSelectShelf = { showSelectShelfSourceModal = false },
-            onCloseVokaChannels = { showVokaChannelsModal = false },
             onCloseSettings = { showLauncherSettingsModal = false },
+            onCloseKhl = { showKhlModal = false },
+            onCloseSlotPicker = { editingSlotIndex = null },
             onCloseContextMenu = { contextDockApp = null }
         )
     }
 }
 // === [КОНЕЦ БЛОКА 2] ===
+
+
+
 // === [БЛОК 3: ДИСПЕТЧЕР МОДАЛЬНЫХ ОКОН] ===
 @Composable
 fun LauncherModalsHost(
     allApps: List<AppItem>,
     dockPackages: List<String>,
-    secondShelfPkg: String,
-    vokaFavChannelIds: List<String>,
     weatherData: WeatherData?,
+    khlData: KhlDashboardData?,
     showAllAppsModal: Boolean,
     showEditDockModal: Boolean,
-    showSelectShelfSourceModal: Boolean,
-    showVokaChannelsModal: Boolean,
     showLauncherSettingsModal: Boolean,
+    showKhlModal: Boolean,
+    editingSlotIndex: Int?,
+    customSlots: List<String?>,
     contextDockApp: AppItem?,
+    vokaPackageName: String,
     onUpdateDockPackages: (List<String>) -> Unit,
-    onUpdateSecondShelfPkg: (String) -> Unit,
-    onUpdateVokaChannels: (List<String>) -> Unit,
+    onUpdateSlot: (Int, String?) -> Unit,
     onUpdateWeather: (WeatherData?) -> Unit,
     onUpdateWallpaper: (String?) -> Unit,
     onCloseAllApps: () -> Unit,
     onCloseEditDock: () -> Unit,
-    onCloseSelectShelf: () -> Unit,
-    onCloseVokaChannels: () -> Unit,
     onCloseSettings: () -> Unit,
+    onCloseKhl: () -> Unit,
+    onCloseSlotPicker: () -> Unit,
     onCloseContextMenu: () -> Unit
 ) {
     val context = LocalContext.current
@@ -343,27 +355,28 @@ fun LauncherModalsHost(
         )
     }
 
-    if (showSelectShelfSourceModal) {
+    editingSlotIndex?.let { slotIdx ->
+        val currentPkg = customSlots.getOrNull(slotIdx)
         EditFavoritesDialog(
-            title = "Выберите программу для полки избранного",
+            title = "Слот №${slotIdx + 1}: выберите приложение",
             allApps = allApps,
-            selectedPackages = listOf(secondShelfPkg),
+            selectedPackages = listOfNotNull(currentPkg),
             onToggle = { pkg ->
-                onUpdateSecondShelfPkg(pkg)
-                TvContentRepository.setSecondShelfPackage(context, pkg)
-                onCloseSelectShelf()
+                val newPkg = if (currentPkg == pkg) null else pkg
+                onUpdateSlot(slotIdx, newPkg)
             },
-            onDismiss = onCloseSelectShelf
+            onDismiss = onCloseSlotPicker
         )
     }
 
-    if (showVokaChannelsModal) {
-        VokaChannelsDialog(
-            selectedChannelIds = vokaFavChannelIds,
-            onToggleChannel = { chId ->
-                onUpdateVokaChannels(TvContentRepository.toggleVokaChannel(context, chId, vokaFavChannelIds))
+    if (showKhlModal && khlData != null) {
+        KhlDetailsDialog(
+            khlData = khlData,
+            onWatchBroadcast = {
+                onCloseKhl()
+                AppRepository.launchApp(context, vokaPackageName)
             },
-            onDismiss = onCloseVokaChannels
+            onDismiss = onCloseKhl
         )
     }
 
@@ -399,6 +412,8 @@ fun LauncherModalsHost(
 }
 // === [КОНЕЦ БЛОКА 3] ===
 
+
+
 // === [БЛОК 4: ЛЕВАЯ ВЕРТИКАЛЬНАЯ ПОЛОСКА (ПОГОДА, МИКРОФОН, СЕТЬ, ДИСК И RAM)] ===
 @Composable
 fun LeftUtilityStrip(
@@ -411,7 +426,6 @@ fun LeftUtilityStrip(
     var freeRamPercent by remember { mutableIntStateOf(SystemUtils.getFreeRamPercent(context)) }
     var freeDiskText by remember { mutableStateOf(SystemUtils.getFreeDiskSpaceText()) }
 
-    // Живой замер скорости сети, свободного места на диске и RAM каждые 2 секунды
     LaunchedEffect(Unit) {
         var lastBytes = SystemUtils.getTotalRxTxBytes()
         while (true) {
@@ -435,183 +449,73 @@ fun LeftUtilityStrip(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // 1. ПОГОДА (Барановичи / выбранный город)
-        TvAirMouseButton(
-            onClick = onWeatherClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-        ) { isActive ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (isActive) Color(0xFF0288D1) else Color(0x22FFFFFF))
-                    .border(
-                        width = if (isActive) 2.5.dp else 1.dp,
-                        color = if (isActive) Color.White else Color(0x22FFFFFF),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Cloud,
-                    contentDescription = "Погода",
-                    tint = Color(0xFF38BDF8),
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = if (weather != null) "${weather.tempC}°C" else "--°",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = weather?.city ?: "Барановичи",
-                    fontSize = 10.sp,
-                    color = Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        UtilityStripTile(
+            icon = Icons.Default.Cloud,
+            iconTint = Color(0xFF38BDF8),
+            mainText = if (weather != null) "${weather.tempC}°C" else "--°",
+            subText = weather?.city ?: "Барановичи",
+            onClick = onWeatherClick
+        )
 
-        // 2. МИКРОФОН (Голосовой поиск)
         TvAirMouseButton(
             onClick = onVoiceSearchClick,
-            modifier = Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(50))
+            modifier = Modifier.size(50.dp).clip(RoundedCornerShape(50))
         ) { isActive ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (isActive) Color(0xFFE53935) else Color(0xFF1E293B))
-                    .border(
-                        width = if (isActive) 3.dp else 1.5.dp,
-                        color = if (isActive) Color.White else Color(0x44FFFFFF),
-                        shape = RoundedCornerShape(50)
-                    ),
+                    .border(if (isActive) 3.dp else 1.5.dp, if (isActive) Color.White else Color(0x44FFFFFF), RoundedCornerShape(50)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Mic,
-                    contentDescription = "Голосовой поиск",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
+                Icon(Icons.Default.Mic, contentDescription = "Голос", tint = Color.White, modifier = Modifier.size(24.dp))
             }
         }
 
-        // 3. ИНДИКАТОР СКОРОСТИ СЕТИ
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0x1AFFFFFF))
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.Speed,
-                contentDescription = "Скорость сети",
-                tint = Color(0xFF4ADE80),
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = networkSpeedText,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "Сеть",
-                fontSize = 9.sp,
-                color = Color(0xFF94A3B8)
-            )
-        }
+        UtilityStripTile(
+            icon = Icons.Default.Speed,
+            iconTint = Color(0xFF4ADE80),
+            mainText = networkSpeedText,
+            subText = "Сеть",
+            onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                } catch (_: Exception) {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                }
+            }
+        )
 
-        // 4. СВОБОДНОЕ МЕСТО НА ДИСКЕ
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0x1AFFFFFF))
-                .padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.Storage,
-                contentDescription = "Свободно на диске",
-                tint = Color(0xFF38BDF8),
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = freeDiskText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "Диск",
-                fontSize = 9.sp,
-                color = Color(0xFF94A3B8)
-            )
-        }
+        UtilityStripTile(
+            icon = Icons.Default.Storage,
+            iconTint = Color(0xFF38BDF8),
+            mainText = freeDiskText,
+            subText = "Диск",
+            onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                } catch (_: Exception) {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+                }
+            }
+        )
 
-        // 5. ОЧИСТКА ПАМЯТИ (RAM)
-        TvAirMouseButton(
+        UtilityStripTile(
+            icon = Icons.Default.CleaningServices,
+            iconTint = Color(0xFFFACC15),
+            mainText = "$freeRamPercent%",
+            subText = "RAM",
+            activeBgColor = Color(0xFF2E7D32),
             onClick = {
                 val afterRam = SystemUtils.cleanRam(context)
                 freeRamPercent = afterRam
                 Toast.makeText(context, "Память очищена • Свободно $afterRam%", Toast.LENGTH_SHORT).show()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-        ) { isActive ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (isActive) Color(0xFF2E7D32) else Color(0x22FFFFFF))
-                    .border(
-                        width = if (isActive) 2.5.dp else 1.dp,
-                        color = if (isActive) Color.White else Color(0x22FFFFFF),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CleaningServices,
-                    contentDescription = "Очистить RAM",
-                    tint = Color(0xFFFACC15),
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "$freeRamPercent%",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "RAM",
-                    fontSize = 9.sp,
-                    color = Color(0xFFCBD5E1)
-                )
             }
-        }
+        )
     }
 }
 // === [КОНЕЦ БЛОКА 4] ===
+
 
 
 // === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI И 3 ПЛИТКИ YOUTUBE] ===
@@ -847,112 +751,137 @@ fun YouTubeThreeTileShelf(
 // === [КОНЕЦ БЛОКА 5] ===
 
 
-// === [БЛОК 6: ПОЛКА КАНАЛОВ VOKA И КАРТОЧКА КОНТЕНТА] ===
+// === [БЛОК 6: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI] ===
 @Composable
-fun ContentShelfRow(
-    title: String,
-    accentColor: Color,
-    items: List<ContentCardItem>,
-    actionLabel: String? = null,
-    secondaryActionLabel: String? = null,
-    onActionClick: (() -> Unit)? = null,
-    onSecondaryActionClick: (() -> Unit)? = null,
-    onItemClick: (ContentCardItem) -> Unit
+fun TopStatusBar(
+    onOpenLauncherSettings: () -> Unit,
+    onOpenTvSettings: () -> Unit
 ) {
-    val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val profileName = remember { SystemUtils.getProfileName(context) }
+    var currentTime by remember { mutableStateOf("") }
+    var currentDate by remember { mutableStateOf("") }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    LaunchedEffect(Unit) {
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val dateFormat = SimpleDateFormat("EE, d MMM.", Locale("ru"))
+        while (true) {
+            val now = Date()
+            currentTime = timeFormat.format(now)
+            currentDate = dateFormat.format(now).replaceFirstChar { it.uppercase() }
+            delay(1000L)
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(top = 6.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .height(16.dp)
-                        .background(accentColor, shape = RoundedCornerShape(2.dp))
-                )
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (actionLabel != null && onActionClick != null) {
-                    TvAirMouseButton(
-                        onClick = onActionClick,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                    ) { isActive ->
-                        Text(
-                            text = actionLabel,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White,
-                            modifier = Modifier
-                                .background(if (isActive) Color(0xFF0288D1) else Color(0x33FFFFFF))
-                                .border(
-                                    width = if (isActive) 2.5.dp else 0.dp,
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-                if (secondaryActionLabel != null && onSecondaryActionClick != null) {
-                    TvAirMouseButton(
-                        onClick = onSecondaryActionClick,
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                    ) { isActive ->
-                        Text(
-                            text = secondaryActionLabel,
-                            fontSize = 12.sp,
-                            color = Color.White,
-                            modifier = Modifier
-                                .background(if (isActive) Color(0xFF0288D1) else Color(0x22FFFFFF))
-                                .border(
-                                    width = if (isActive) 2.5.dp else 0.dp,
-                                    color = Color.White,
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-            }
+            Text(
+                text = currentTime,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Light,
+                color = Color.White
+            )
+            Text(
+                text = currentDate,
+                fontSize = 14.sp,
+                color = Color(0xFF94A3B8),
+                modifier = Modifier.padding(bottom = 5.dp)
+            )
         }
 
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    state = rememberDraggableState { delta ->
-                        coroutineScope.launch { listState.scrollBy(-delta) }
-                    }
-                ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(items, key = { it.id }) { card ->
-                ContentPosterCard(
-                    item = card,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .width(184.dp)
-                        .height(96.dp),
-                    onClick = { onItemClick(card) }
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Notifications,
+                label = "Уведомления",
+                onClick = { SystemUtils.openNotifications(context) }
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Input,
+                label = "Входы",
+                onClick = { SystemUtils.openTvInputs(context) }
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Usb,
+                label = "USB",
+                onClick = { SystemUtils.openUsbStorage(context) }
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Settings,
+                label = "Настройки",
+                onClick = onOpenTvSettings
+            )
+
+            XiaomiCircleActionButton(
+                icon = Icons.Default.Tune,
+                label = "Меню",
+                onClick = onOpenLauncherSettings
+            )
+
+            XiaomiProfileButton(
+                profileName = profileName,
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_SYNC_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch (_: Exception) {
+                        onOpenTvSettings()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun XiaomiCircleActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    TvAirMouseButton(onClick = onClick) { isActive ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(74.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isActive) Color.White else Color(0x1FFFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (isActive) Color(0xFF0F172A) else Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            if (isActive) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -960,393 +889,416 @@ fun ContentShelfRow(
 }
 
 @Composable
-fun ContentPosterCard(
-    item: ContentCardItem,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
+fun XiaomiProfileButton(
+    profileName: String,
     onClick: () -> Unit
 ) {
-    TvAirMouseButton(
-        onClick = onClick,
-        modifier = modifier.clip(RoundedCornerShape(12.dp))
-    ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.06f else 1.0f, label = "cardScale")
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .background(
-                    if (isActive) {
-                        Brush.linearGradient(colors = listOf(Color(0xFF1E3A5F), Color(0xFF13253E)))
-                    } else {
-                        Brush.linearGradient(colors = listOf(Color(0xFF182234), Color(0xFF0F1624)))
-                    }
-                )
-                .border(
-                    width = if (isActive) 3.5.dp else 1.dp,
-                    color = if (isActive) Color(0xFF38BDF8) else Color(0x28FFFFFF),
-                    shape = RoundedCornerShape(12.dp)
-                )
+    val initial = profileName.firstOrNull()?.uppercase() ?: "X"
+    TvAirMouseButton(onClick = onClick) { isActive ->
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(86.dp)
         ) {
-            if (!item.posterUri.isNullOrEmpty()) {
-                Image(
-                    painter = rememberAsyncImagePainter(item.posterUri),
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (isActive) Color.White else Color.Transparent),
+                contentAlignment = Alignment.Center
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color(0xE6080B12))
-                            )
-                        )
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.LiveTv,
-                    contentDescription = null,
-                    tint = if (isActive) Color.White else accentColor.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .size(36.dp)
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(10.dp)
-            ) {
-                Text(
-                    text = item.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (item.subtitle.isNotEmpty()) {
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF7E57C2)),
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = item.subtitle,
-                        fontSize = 11.sp,
-                        color = Color(0xFFCBD5E1),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = initial,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
+            }
+            if (isActive) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = profileName,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }
 }
 // === [КОНЕЦ БЛОКА 6] ===
-// === [БЛОК 7: НИЖНИЙ ДОК В СТИЛЕ LG WEBOS (НАКЛОННЫЕ ЛЕНТЫ И СТРЕЛКИ)] ===
+
+
+
+// === [БЛОК 7: СЕТКА ГЛАВНОГО ЭКРАНА ИЗ 6 ПЛИТОК И КАРТОЧКА СЕРВИСА] ===
 @Composable
-fun WebOsBottomDock(
-    dockApps: List<AppItem>,
-    onAppClick: (String) -> Unit,
-    onAppLongClick: (AppItem) -> Unit,
-    onAddMoreClick: () -> Unit,
-    onAllAppsClick: () -> Unit
+fun MainSixTileGrid(
+    ytApp: AppItem?,
+    vokaApp: AppItem?,
+    khlData: KhlDashboardData?,
+    customSlots: List<String?>,
+    appMap: Map<String, AppItem>,
+    onOpenYouTube: () -> Unit,
+    onOpenVoka: () -> Unit,
+    onOpenKhlDetails: () -> Unit,
+    onSlotClick: (Int, String?) -> Unit,
+    onSlotLongClick: (Int) -> Unit
 ) {
-    val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val firstFocus = remember { FocusRequester() }
-
-    val webOsPalette = remember {
-        listOf(
-            Color(0xFFE53935),
-            Color(0xFF1E88E5),
-            Color(0xFF00ACC1),
-            Color(0xFF43A047),
-            Color(0xFF8E24AA),
-            Color(0xFFFB8C00),
-            Color(0xFFD81B60),
-            Color(0xFF3949AB)
-        )
-    }
-
-    LaunchedEffect(Unit) {
-        firstFocus.requestFocus()
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(185.dp)
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.Bottom
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        WebOsArrowButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-            contentDescription = "Влево",
-            onClick = {
-                coroutineScope.launch {
-                    val target = (listState.firstVisibleItemIndex - 2).coerceAtLeast(0)
-                    listState.animateScrollToItem(target)
-                }
-            }
-        )
-
-        LazyRow(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .offset(x = (-10).dp)
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    state = rememberDraggableState { delta ->
-                        coroutineScope.launch {
-                            listState.scrollBy(-delta)
-                        }
-                    }
-                ),
-            horizontalArrangement = Arrangement.spacedBy((-14).dp),
-            verticalAlignment = Alignment.Bottom
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            itemsIndexed(dockApps, key = { _, app -> app.packageName }) { index, app ->
-                val cardColor = webOsPalette[index % webOsPalette.size]
-                WebOsRibbonTile(
-                    title = app.name,
-                    accentColor = cardColor,
-                    modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier,
-                    onClick = { onAppClick(app.packageName) },
-                    onLongClick = { onAppLongClick(app) }
-                ) {
-                    Image(
-                        painter = rememberAsyncImagePainter(app.icon),
-                        contentDescription = app.name,
-                        modifier = Modifier.size(52.dp)
-                    )
-                }
-            }
-        }
+            ServiceFeatureTile(
+                title = ytApp?.name ?: "YouTube",
+                subtitle = "Видео и подписки",
+                accentColor = Color(0xFFFF0000),
+                appIcon = ytApp?.icon,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(112.dp),
+                onClick = onOpenYouTube
+            )
 
-        WebOsArrowButton(
-            icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = "Вправо",
-            modifier = Modifier.offset(x = (-12).dp),
-            onClick = {
-                coroutineScope.launch {
-                    val target = (listState.firstVisibleItemIndex + 2).coerceAtMost(
-                        (dockApps.size - 1).coerceAtLeast(0)
-                    )
-                    listState.animateScrollToItem(target)
-                }
-            }
-        )
+            ServiceFeatureTile(
+                title = vokaApp?.name ?: "VOKA",
+                subtitle = "ТВ-каналы и кино",
+                accentColor = Color(0xFF00ACC1),
+                appIcon = vokaApp?.icon,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(112.dp),
+                onClick = onOpenVoka
+            )
 
-        WebOsRibbonTile(
-            title = "Добавить",
-            accentColor = Color(0xFF263238),
-            widthDp = 100,
-            modifier = Modifier.offset(x = (-16).dp),
-            onClick = onAddMoreClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Добавить",
-                tint = Color.White,
-                modifier = Modifier.size(36.dp)
+            KhlPreviewTile(
+                khlData = khlData,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(112.dp),
+                onClick = onOpenKhlDetails
             )
         }
 
-        WebOsRibbonTile(
-            title = "Все приложения",
-            accentColor = Color(0xFF0277BD),
-            widthDp = 114,
-            modifier = Modifier.offset(x = (-30).dp),
-            onClick = onAllAppsClick
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Icon(
-                imageVector = Icons.Default.Apps,
-                contentDescription = "Все приложения",
-                tint = Color.White,
-                modifier = Modifier.size(38.dp)
-            )
+            for (index in 0..2) {
+                val pkg = customSlots.getOrNull(index)
+                val slotApp = if (pkg != null) appMap[pkg] else null
+                CustomAppSlotTile(
+                    slotNumber = index + 1,
+                    app = slotApp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(92.dp),
+                    onClick = { onSlotClick(index, pkg) },
+                    onLongClick = { onSlotLongClick(index) }
+                )
+            }
         }
-    }
-}
-// === [КОНЕЦ БЛОКА 7] ===
-// === [БЛОК 8: ГЕОМЕТРИЯ WEBOS И ЯРКАЯ ПОДСВЕТКА КНОПОК] ===
-class WebOsSlantShape(private val slantPx: Float = 22f) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density
-    ): Outline {
-        val path = Path().apply {
-            moveTo(slantPx, 0f)
-            lineTo(size.width, 0f)
-            lineTo(size.width - slantPx, size.height)
-            lineTo(0f, size.height)
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun TvAirMouseButton(
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
-    content: @Composable (isActive: Boolean) -> Unit
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val isActive = isFocused || isHovered
-
-    Box(
-        modifier = modifier
-            .focusable(interactionSource = interactionSource)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        content(isActive)
     }
 }
 
 @Composable
-fun WebOsRibbonTile(
+fun ServiceFeatureTile(
     title: String,
+    subtitle: String,
     accentColor: Color,
+    appIcon: android.graphics.drawable.Drawable?,
     modifier: Modifier = Modifier,
-    widthDp: Int = 118,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-    iconContent: @Composable () -> Unit
+    onClick: () -> Unit
 ) {
-    val slantShape = remember { WebOsSlantShape(slantPx = 22f) }
-
     TvAirMouseButton(
         onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier
-            .width(widthDp.dp)
-            .height(166.dp)
-            .zIndex(1f)
+        modifier = modifier.clip(RoundedCornerShape(14.dp))
     ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.10f else 1.0f, label = "scale")
-        val offsetY by animateFloatAsState(targetValue = if (isActive) -14f else 0f, label = "offset")
-
-        Box(
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "srvScale")
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(if (isActive) 20f else 1f)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    translationY = offsetY
-                    transformOrigin = TransformOrigin(0.5f, 1f)
                 }
-                .clip(slantShape)
                 .background(
-                    Brush.verticalGradient(
+                    Brush.horizontalGradient(
                         colors = listOf(
-                            accentColor,
-                            accentColor.copy(alpha = 0.88f)
+                            accentColor.copy(alpha = if (isActive) 0.55f else 0.30f),
+                            Color(0xFF131C2E)
                         )
                     )
                 )
                 .border(
-                    width = if (isActive) 4.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x55000000),
-                    shape = slantShape
+                    width = if (isActive) 3.5.dp else 1.dp,
+                    color = if (isActive) Color.White else Color(0x33FFFFFF),
+                    shape = RoundedCornerShape(14.dp)
                 )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Яркий световой блик при фокусе пульта или курсора аэромыши
-            if (isActive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x33FFFFFF))
-                )
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x22FFFFFF)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (appIcon != null) {
+                    Image(
+                        painter = rememberAsyncImagePainter(appIcon),
+                        contentDescription = title,
+                        modifier = Modifier.size(44.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.LiveTv,
+                        contentDescription = title,
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Box(
-                    modifier = Modifier.size(52.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    iconContent()
-                }
-
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 13.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    maxLines = 2,
-                    lineHeight = 15.sp,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 2.dp)
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 7] ===
+
+// === [БЛОК 8: ПЛИТКА КХЛ И ПЛИТКА СЛОТА ПРИЛОЖЕНИЯ] ===
+@Composable
+fun KhlPreviewTile(
+    khlData: KhlDashboardData?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val featuredMatch = remember(khlData) {
+        khlData?.matches?.firstOrNull {
+            it.homeTeam.contains("Динамо-Минск", true) || it.awayTeam.contains("Динамо-Минск", true)
+        } ?: khlData?.matches?.firstOrNull()
+    }
+
+    TvAirMouseButton(
+        onClick = onClick,
+        modifier = modifier.clip(RoundedCornerShape(14.dp))
+    ) { isActive ->
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "khlScale")
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(Color(0xFF0D254C), Color(0xFF152238))
+                    )
+                )
+                .border(
+                    width = if (isActive) 3.5.dp else 1.dp,
+                    color = if (isActive) Color(0xFF38BDF8) else Color(0x33FFFFFF),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "КХЛ • МАТЧИ И ТАБЛИЦА",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF38BDF8)
+                )
+                Text(
+                    text = featuredMatch?.timeOrStatus ?: "Загрузка...",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (featuredMatch?.isLive == true) Color(0xFF4ADE80) else Color(0xFFFACC15)
+                )
+            }
+
+            if (featuredMatch != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = featuredMatch.homeTeam,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = featuredMatch.awayTeam,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFE2E8F0),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = featuredMatch.homeScore,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = featuredMatch.awayScore,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Открыть расписание и таблицу",
+                    fontSize = 13.sp,
+                    color = Color.White
+                )
+            }
+
+            Text(
+                text = "Нажмите для подробностей ▸",
+                fontSize = 10.sp,
+                color = Color(0xFF94A3B8)
+            )
         }
     }
 }
 
 @Composable
-fun WebOsArrowButton(
-    icon: ImageVector,
-    contentDescription: String,
+fun CustomAppSlotTile(
+    slotNumber: Int,
+    app: AppItem?,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
-    val slantShape = remember { WebOsSlantShape(slantPx = 22f) }
-
     TvAirMouseButton(
         onClick = onClick,
-        modifier = modifier
-            .width(50.dp)
-            .height(166.dp)
-            .zIndex(2f)
+        onLongClick = onLongClick,
+        modifier = modifier.clip(RoundedCornerShape(14.dp))
     ) { isActive ->
-        Box(
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "slotScale")
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(slantShape)
-                .background(if (isActive) Color(0xFF0288D1) else Color(0xCC161B26))
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(if (isActive) Color(0xFF1E3A5F) else Color(0xFF131B2C))
                 .border(
                     width = if (isActive) 3.5.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x44FFFFFF),
-                    shape = slantShape
-                ),
-            contentAlignment = Alignment.Center
+                    color = if (isActive) Color.White else Color(0x28FFFFFF),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = Color.White,
-                modifier = Modifier.size(28.dp)
-            )
+            if (app != null) {
+                Image(
+                    painter = rememberAsyncImagePainter(app.icon),
+                    contentDescription = app.name,
+                    modifier = Modifier.size(42.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.name,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Удерживайте для замены",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8),
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x22FFFFFF)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Добавить приложение",
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "Добавить приложение",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Слот быстрого запуска #$slotNumber",
+                        fontSize = 10.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+            }
         }
     }
 }
 // === [КОНЕЦ БЛОКА 8] ===
+
 
 // === [БЛОК 9: ОКНА «ВСЕ ПРИЛОЖЕНИЯ» И «ВЫБОР ПРОГРАММ»] ===
 @Composable
@@ -2253,5 +2205,291 @@ fun WeatherCityTabContent(
     }
 }
 // === [КОНЕЦ БЛОКА 13] ===
+// === [БЛОК 14: ПОДРОБНОЕ ОКНО КХЛ (КАРКАС И СПИСОК МАТЧЕЙ)] ===
+@Composable
+fun KhlDetailsDialog(
+    khlData: KhlDashboardData,
+    onWatchBroadcast: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Матчи, 1 = Таблица Запад, 2 = Таблица Восток
 
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF090D16))
+                .padding(horizontal = 44.dp, vertical = 24.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Шапка окна КХЛ как на Яндексе
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "КХЛ • Сезон 2026/27",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+
+                        KhlTabChip(title = "Матчи и расписание", isSelected = selectedTab == 0) { selectedTab = 0 }
+                        KhlTabChip(title = "Таблица • Запад", isSelected = selectedTab == 1) { selectedTab = 1 }
+                        KhlTabChip(title = "Таблица • Восток", isSelected = selectedTab == 2) { selectedTab = 2 }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvAirMouseButton(
+                            onClick = onWatchBroadcast,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        ) { isActive ->
+                            Text(
+                                text = "▶ Смотреть на VOKA",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(if (isActive) Color(0xFF00ACC1) else Color(0xFF00838F))
+                                    .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+
+                        TvAirMouseButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        ) { isActive ->
+                            Text(
+                                text = "✕ Закрыть",
+                                fontSize = 14.sp,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
+                                    .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Содержимое выбранной вкладки
+                when (selectedTab) {
+                    0 -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 360.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(khlData.matches, key = { it.id }) { match ->
+                                KhlMatchDetailCard(match = match, onWatchClick = onWatchBroadcast)
+                            }
+                        }
+                    }
+                    1 -> KhlStandingsTableView(rows = khlData.westTable)
+                    2 -> KhlStandingsTableView(rows = khlData.eastTable)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KhlTabChip(
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    TvAirMouseButton(
+        onClick = onClick,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+    ) { isActive ->
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = Color.White,
+            modifier = Modifier
+                .background(
+                    when {
+                        isActive -> Color(0xFF0288D1)
+                        isSelected -> Color(0xFF1E3A5F)
+                        else -> Color(0x22FFFFFF)
+                    }
+                )
+                .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        )
+    }
+}
+
+@Composable
+fun KhlMatchDetailCard(
+    match: KhlMatch,
+    onWatchClick: () -> Unit
+) {
+    val isDinamo = match.homeTeam.contains("Динамо-Минск", true) || match.awayTeam.contains("Динамо-Минск", true)
+
+    TvAirMouseButton(
+        onClick = onWatchClick,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+    ) { isActive ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isDinamo) Color(0xFF132744) else Color(0xFF141B29))
+                .border(
+                    width = if (isActive) 3.dp else 1.dp,
+                    color = if (isActive) Color(0xFF38BDF8) else Color(0x28FFFFFF),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${match.dayLabel} • ${match.timeOrStatus}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (match.isLive) Color(0xFF4ADE80) else Color(0xFF38BDF8)
+                )
+                if (isDinamo) {
+                    Text(
+                        text = "★ ДИНАМО-МИНСК",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFACC15)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(text = match.homeTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(text = match.awayTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE2E8F0))
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(text = match.homeScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text(text = match.awayScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                }
+            }
+
+            Text(
+                text = match.periodsInfo,
+                fontSize = 12.sp,
+                color = Color(0xFF94A3B8)
+            )
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 14] ===
+
+// === [БЛОК 15: ТУРНИРНАЯ ТАБЛИЦА КХЛ (ЗАПАД / ВОСТОК)] ===
+@Composable
+fun KhlStandingsTableView(rows: List<KhlStandingRow>) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF111827), shape = RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0x28FFFFFF), shape = RoundedCornerShape(14.dp))
+            .padding(16.dp)
+    ) {
+        // Шапка таблицы
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = "#", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.width(36.dp))
+            Text(text = "Команда", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.weight(1f))
+            Text(text = "И", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+            Text(text = "В", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+            Text(text = "П", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+            Text(text = "Шайбы", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF94A3B8), modifier = Modifier.width(84.dp), textAlign = TextAlign.Center)
+            Text(text = "Очки", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF38BDF8), modifier = Modifier.width(60.dp), textAlign = TextAlign.End)
+        }
+
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0x28FFFFFF)))
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(1),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 6.dp)
+        ) {
+            items(rows, key = { "${it.rank}_${it.team}" }) { row ->
+                val isDinamo = row.team.contains("Динамо-Минск", true)
+                TvAirMouseButton(
+                    onClick = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                ) { isActive ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                when {
+                                    isActive -> Color(0xFF0288D1)
+                                    isDinamo -> Color(0xFF16325C)
+                                    row.isPlayoffZone -> Color(0x14FFFFFF)
+                                    else -> Color.Transparent
+                                }
+                            )
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${row.rank}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (row.isPlayoffZone) Color(0xFF4ADE80) else Color(0xFF94A3B8),
+                            modifier = Modifier.width(36.dp)
+                        )
+                        Text(
+                            text = if (isDinamo) "★ ${row.team}" else row.team,
+                            fontSize = 15.sp,
+                            fontWeight = if (isDinamo) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isDinamo) Color(0xFFFACC15) else Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(text = "${row.games}", fontSize = 14.sp, color = Color.White, modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+                        Text(text = "${row.wins}", fontSize = 14.sp, color = Color(0xFF4ADE80), modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+                        Text(text = "${row.losses}", fontSize = 14.sp, color = Color(0xFFF87171), modifier = Modifier.width(48.dp), textAlign = TextAlign.Center)
+                        Text(text = row.goalsDiff, fontSize = 13.sp, color = Color(0xFFCBD5E1), modifier = Modifier.width(84.dp), textAlign = TextAlign.Center)
+                        Text(
+                            text = "${row.points}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF38BDF8),
+                            modifier = Modifier.width(60.dp),
+                            textAlign = TextAlign.End
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 15] ===
 
