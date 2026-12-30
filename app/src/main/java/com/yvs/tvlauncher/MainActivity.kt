@@ -2054,8 +2054,9 @@ fun WeatherCityTabContent(
     }
 }
 // === [КОНЕЦ БЛОКА 13] ===
-// === [БЛОК 14: ПОДРОБНОЕ ОКНО КХЛ С РЕАЛЬНЫМ ТАБЛО И ТАБЛИЦЕЙ (WEBVIEW)] ===
-@android.annotation.SuppressLint("SetJavaScriptEnabled")
+
+
+// === [БЛОК 14: ПОДРОБНОЕ НЕОНОВОЕ ОКНО КХЛ (МАТЧИ, СЧЕТ ПО ПЕРИОДАМ И ТАБЛИЦА)] ===
 @Composable
 fun KhlDetailsDialog(
     khlData: KhlDashboardData?,
@@ -2063,18 +2064,7 @@ fun KhlDetailsDialog(
     onDismiss: () -> Unit
 ) {
     val neonCyan = Color(0xFF00E5FF)
-    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Матчи, 1 = Таблица
-
-    val targetUrl = remember(selectedSection) {
-        val scheme = "https"
-        val domain = "yandex"
-        val tld = "by"
-        if (selectedSection == 0) {
-            "$scheme://$domain.$tld/sport/hockey/khl/games"
-        } else {
-            "$scheme://$domain.$tld/sport/hockey/khl/tables"
-        }
-    }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Матчи, 1 = Таблица Запад, 2 = Таблица Восток
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2084,14 +2074,13 @@ fun KhlDetailsDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF090D16))
-                .padding(horizontal = 36.dp, vertical = 20.dp)
+                .padding(horizontal = 44.dp, vertical = 24.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Шапка окна КХЛ с неоновыми контурами
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 14.dp),
+                        .padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2100,18 +2089,15 @@ fun KhlDetailsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "КХЛ • ОНЛАЙН",
-                            fontSize = 22.sp,
+                            text = "КХЛ • Сезон 2026/27",
+                            fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
                             color = neonCyan
                         )
 
-                        KhlTabChip(title = "Матчи и расписание", isSelected = selectedSection == 0) {
-                            selectedSection = 0
-                        }
-                        KhlTabChip(title = "Турнирная таблица", isSelected = selectedSection == 1) {
-                            selectedSection = 1
-                        }
+                        KhlTabChip(title = "Матчи и периоды", isSelected = selectedTab == 0) { selectedTab = 0 }
+                        KhlTabChip(title = "Таблица • Запад", isSelected = selectedTab == 1) { selectedTab = 1 }
+                        KhlTabChip(title = "Таблица • Восток", isSelected = selectedTab == 2) { selectedTab = 2 }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2148,33 +2134,33 @@ fun KhlDetailsDialog(
                     }
                 }
 
-                // Встроенный WebView с актуальным табло и таблицей КХЛ
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, neonCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .background(Color(0xFF0F172A))
-                ) {
-                    androidx.compose.ui.viewinterop.AndroidView(
-                        factory = { ctx ->
-                            android.webkit.WebView(ctx).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.loadWithOverviewMode = true
-                                settings.useWideViewPort = true
-                                settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                                webViewClient = android.webkit.WebViewClient()
-                                loadUrl(targetUrl)
+                if (khlData == null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(text = "Загрузка официальных данных КХЛ...", fontSize = 18.sp, color = neonCyan)
+                    }
+                } else {
+                    when (selectedTab) {
+                        0 -> {
+                            if (khlData.matches.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(text = "На ближайшие дни матчей нет", fontSize = 18.sp, color = Color(0xFF94A3B8))
+                                }
+                            } else {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 360.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(khlData.matches, key = { it.id }) { match ->
+                                        KhlMatchDetailCard(match = match, onWatchClick = onWatchBroadcast)
+                                    }
+                                }
                             }
-                        },
-                        update = { webView ->
-                            if (webView.url != targetUrl) {
-                                webView.loadUrl(targetUrl)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                        }
+                        1 -> KhlStandingsTableView(rows = khlData.westTable)
+                        2 -> KhlStandingsTableView(rows = khlData.eastTable)
+                    }
                 }
             }
         }
@@ -2214,8 +2200,76 @@ fun KhlTabChip(
         )
     }
 }
-// === [КОНЕЦ БЛОКА 14] ===
 
+@Composable
+fun KhlMatchDetailCard(
+    match: KhlMatch,
+    onWatchClick: () -> Unit
+) {
+    val neonCyan = Color(0xFF00E5FF)
+    val isDinamo = match.homeTeam.contains("Динамо-Минск", true) || match.awayTeam.contains("Динамо-Минск", true)
+    val accent = if (isDinamo) Color(0xFF00FF9D) else neonCyan
+
+    TvAirMouseButton(
+        onClick = onWatchClick,
+        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+    ) { isActive ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (isActive) accent.copy(alpha = 0.16f) else Color(0xE60A0F1C))
+                .border(
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = if (isActive) accent else accent.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${match.dayLabel} • ${match.timeOrStatus}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (match.isLive) Color(0xFF00FF9D) else neonCyan
+                )
+                if (isDinamo) {
+                    Text(
+                        text = "★ ДИНАМО-МИНСК",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFACC15)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(text = match.homeTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(text = match.awayTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE2E8F0))
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(text = match.homeScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = accent)
+                    Text(text = match.awayScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = accent)
+                }
+            }
+
+            Text(
+                text = match.periodsInfo,
+                fontSize = 12.sp,
+                color = Color(0xFF94A3B8)
+            )
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 14] ===
 
 
 // === [БЛОК 15: ТУРНИРНАЯ ТАБЛИЦА КХЛ (ЗАПАД / ВОСТОК)] ===
