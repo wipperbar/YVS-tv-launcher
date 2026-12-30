@@ -518,14 +518,14 @@ fun LeftUtilityStrip(
 
 
 
-// === [БЛОК 5: КНОПКА-ПЛИТКА ЛЕВОЙ ВЕРТИКАЛЬНОЙ ПОЛОСЫ] ===
+// === [БЛОК 5: КНОПКА-ПЛИТКА ЛЕВОЙ ВЕРТИКАЛЬНОЙ ПОЛОСЫ (ТОНКИЙ НЕОН)] ===
 @Composable
 fun UtilityStripTile(
     icon: ImageVector,
     iconTint: Color,
     mainText: String,
     subText: String,
-    activeBgColor: Color = Color(0xFF0288D1),
+    activeBgColor: Color = Color(0xFF00F0FF),
     onClick: () -> Unit
 ) {
     TvAirMouseButton(
@@ -534,13 +534,16 @@ fun UtilityStripTile(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
     ) { isActive ->
+        val neonBorder = if (isActive) activeBgColor else iconTint.copy(alpha = 0.45f)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (isActive) activeBgColor else Color(0x22FFFFFF))
+                .background(
+                    if (isActive) activeBgColor.copy(alpha = 0.16f) else Color(0xCC0A0F1C)
+                )
                 .border(
-                    width = if (isActive) 2.5.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x22FFFFFF),
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = neonBorder,
                     shape = RoundedCornerShape(12.dp)
                 )
                 .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -549,7 +552,7 @@ fun UtilityStripTile(
             Icon(
                 imageVector = icon,
                 contentDescription = subText,
-                tint = iconTint,
+                tint = if (isActive) Color.White else iconTint,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -564,7 +567,7 @@ fun UtilityStripTile(
             Text(
                 text = subText,
                 fontSize = 9.sp,
-                color = Color(0xFFCBD5E1),
+                color = if (isActive) activeBgColor else Color(0xFF94A3B8),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -572,6 +575,7 @@ fun UtilityStripTile(
     }
 }
 // === [КОНЕЦ БЛОКА 5] ===
+
 
 
 
@@ -762,9 +766,7 @@ fun XiaomiProfileButton(
 }
 // === [КОНЕЦ БЛОКА 6] ===
 
-
-
-// === [БЛОК 7: СЕТКА ГЛАВНОГО ЭКРАНА ИЗ 6 ПЛИТОК И КАРТОЧКА СЕРВИСА] ===
+// === [БЛОК 7: СЕТКА ГЛАВНОГО ЭКРАНА ИЗ 6 ПЛИТОК И КАРТОЧКА СЕРВИСА (НЕОН)] ===
 @Composable
 fun MainSixTileGrid(
     ytApp: AppItem?,
@@ -789,7 +791,7 @@ fun MainSixTileGrid(
             ServiceFeatureTile(
                 title = ytApp?.name ?: "YouTube",
                 subtitle = "Видео и подписки",
-                accentColor = Color(0xFFFF0000),
+                neonColor = Color(0xFFFF1744),
                 appIcon = ytApp?.icon,
                 modifier = Modifier
                     .weight(1f)
@@ -800,7 +802,7 @@ fun MainSixTileGrid(
             ServiceFeatureTile(
                 title = vokaApp?.name ?: "VOKA",
                 subtitle = "ТВ-каналы и кино",
-                accentColor = Color(0xFF00ACC1),
+                neonColor = Color(0xFF00F0FF),
                 appIcon = vokaApp?.icon,
                 modifier = Modifier
                     .weight(1f)
@@ -842,7 +844,7 @@ fun MainSixTileGrid(
 fun ServiceFeatureTile(
     title: String,
     subtitle: String,
-    accentColor: Color,
+    neonColor: Color,
     appIcon: android.graphics.drawable.Drawable?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -851,7 +853,7 @@ fun ServiceFeatureTile(
         onClick = onClick,
         modifier = modifier.clip(RoundedCornerShape(14.dp))
     ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "srvScale")
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.03f else 1.0f, label = "srvScale")
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -862,14 +864,14 @@ fun ServiceFeatureTile(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = if (isActive) 0.55f else 0.30f),
-                            Color(0xFF131C2E)
+                            neonColor.copy(alpha = if (isActive) 0.22f else 0.08f),
+                            Color(0xE60A0F1C)
                         )
                     )
                 )
                 .border(
-                    width = if (isActive) 3.5.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x33FFFFFF),
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = if (isActive) neonColor else neonColor.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(14.dp)
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -880,21 +882,22 @@ fun ServiceFeatureTile(
                 modifier = Modifier
                     .size(54.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0x22FFFFFF)),
+                    .background(Color(0x14FFFFFF))
+                    .border(1.dp, neonColor.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (appIcon != null) {
                     Image(
                         painter = rememberAsyncImagePainter(appIcon),
                         contentDescription = title,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     )
                 } else {
                     Icon(
                         imageVector = Icons.Default.LiveTv,
                         contentDescription = title,
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
+                        tint = neonColor,
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
@@ -912,7 +915,7 @@ fun ServiceFeatureTile(
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
-                    color = Color(0xFFCBD5E1),
+                    color = if (isActive) neonColor else Color(0xFF94A3B8),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -922,16 +925,19 @@ fun ServiceFeatureTile(
 }
 // === [КОНЕЦ БЛОКА 7] ===
 
-// === [БЛОК 8: ПЛИТКА КХЛ И ПЛИТКА СЛОТА ПРИЛОЖЕНИЯ] ===
+
+
+// === [БЛОК 8: ПЛИТКА КХЛ И ПЛИТКА СЛОТА ПРИЛОЖЕНИЯ (ТОНКИЙ НЕОН)] ===
 @Composable
 fun KhlPreviewTile(
     khlData: KhlDashboardData?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val neonCyan = Color(0xFF00E5FF)
     val featuredMatch = remember(khlData) {
         khlData?.matches?.firstOrNull {
-            it.homeTeam.contains("Динамо-Минск", true) || it.awayTeam.contains("Динамо-Минск", true)
+            it.homeTeam.contains("Динамо", true) || it.awayTeam.contains("Динамо", true)
         } ?: khlData?.matches?.firstOrNull()
     }
 
@@ -939,7 +945,7 @@ fun KhlPreviewTile(
         onClick = onClick,
         modifier = modifier.clip(RoundedCornerShape(14.dp))
     ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "khlScale")
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.03f else 1.0f, label = "khlScale")
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -949,12 +955,15 @@ fun KhlPreviewTile(
                 }
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF0D254C), Color(0xFF152238))
+                        colors = listOf(
+                            neonCyan.copy(alpha = if (isActive) 0.22f else 0.08f),
+                            Color(0xE60A0F1C)
+                        )
                     )
                 )
                 .border(
-                    width = if (isActive) 3.5.dp else 1.dp,
-                    color = if (isActive) Color(0xFF38BDF8) else Color(0x33FFFFFF),
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = if (isActive) neonCyan else neonCyan.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(14.dp)
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -966,16 +975,16 @@ fun KhlPreviewTile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "КХЛ • МАТЧИ И ТАБЛИЦА",
+                    text = "КХЛ • ОНЛАЙН-ТАБЛО",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF38BDF8)
+                    color = neonCyan
                 )
                 Text(
-                    text = featuredMatch?.timeOrStatus ?: "Загрузка...",
+                    text = featuredMatch?.timeOrStatus ?: "LIVE",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (featuredMatch?.isLive == true) Color(0xFF4ADE80) else Color(0xFFFACC15)
+                    color = Color(0xFF00FF9D)
                 )
             }
 
@@ -1009,28 +1018,36 @@ fun KhlPreviewTile(
                             text = featuredMatch.homeScore,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = neonCyan
                         )
                         Text(
                             text = featuredMatch.awayScore,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = neonCyan
                         )
                     }
                 }
             } else {
-                Text(
-                    text = "Открыть расписание и таблицу",
-                    fontSize = 13.sp,
-                    color = Color.White
-                )
+                Column {
+                    Text(
+                        text = "Матчи и турнирная таблица",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "Динамо-Минск • Запад / Восток",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
             }
 
             Text(
-                text = "Нажмите для подробностей ▸",
+                text = "Открыть табло и таблицу ▸",
                 fontSize = 10.sp,
-                color = Color(0xFF94A3B8)
+                color = if (isActive) neonCyan else Color(0xFF94A3B8)
             )
         }
     }
@@ -1044,12 +1061,16 @@ fun CustomAppSlotTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val neonPurple = Color(0xFFB026FF)
+    val neonMint = Color(0xFF00FF9D)
+    val accent = if (app != null) neonMint else neonPurple
+
     TvAirMouseButton(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.clip(RoundedCornerShape(14.dp))
     ) { isActive ->
-        val scale by animateFloatAsState(targetValue = if (isActive) 1.04f else 1.0f, label = "slotScale")
+        val scale by animateFloatAsState(targetValue = if (isActive) 1.03f else 1.0f, label = "slotScale")
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -1057,10 +1078,12 @@ fun CustomAppSlotTile(
                     scaleX = scale
                     scaleY = scale
                 }
-                .background(if (isActive) Color(0xFF1E3A5F) else Color(0xFF131B2C))
+                .background(
+                    if (isActive) accent.copy(alpha = 0.16f) else Color(0xE60A0F1C)
+                )
                 .border(
-                    width = if (isActive) 3.5.dp else 1.dp,
-                    color = if (isActive) Color.White else Color(0x28FFFFFF),
+                    width = if (isActive) 2.dp else 1.dp,
+                    color = if (isActive) accent else accent.copy(alpha = 0.45f),
                     shape = RoundedCornerShape(14.dp)
                 )
                 .padding(horizontal = 14.dp),
@@ -1071,7 +1094,7 @@ fun CustomAppSlotTile(
                 Image(
                     painter = rememberAsyncImagePainter(app.icon),
                     contentDescription = app.name,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1085,23 +1108,24 @@ fun CustomAppSlotTile(
                     Text(
                         text = "Удерживайте для замены",
                         fontSize = 10.sp,
-                        color = Color(0xFF94A3B8),
+                        color = if (isActive) accent else Color(0xFF94A3B8),
                         maxLines = 1
                     )
                 }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x22FFFFFF)),
+                        .background(Color(0x14FFFFFF))
+                        .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Добавить приложение",
-                        tint = Color(0xFF38BDF8),
-                        modifier = Modifier.size(24.dp)
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Column {
