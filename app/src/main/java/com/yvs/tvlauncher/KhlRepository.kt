@@ -151,50 +151,56 @@ object KhlRepository {
 
 
 
-// === [БЛОК 2: ЗАГРУЗКА ТУРНИРНОЙ ТАБЛИЦЫ КХЛ ИЗ ОТКРЫТОГО JSON API] ===
-    private fun loadKhlStandingsFromJson(): Pair<List<KhlStandingRow>, List<KhlStandingRow>> {
+// === [БЛОК 2: ПАРСИНГ РЕАЛЬНОЙ ТУРНИРНОЙ ТАБЛИЦЫ КХЛ] ===
+    private fun parseStandingsFromHtml(): Pair<List<KhlStandingRow>, List<KhlStandingRow>> {
         val west = mutableListOf<KhlStandingRow>()
         val east = mutableListOf<KhlStandingRow>()
         try {
-            val scheme = "https"
-            val host = "www.sports.ru"
-            val path = "/hockey/tournament/khl/table/json/"
-            val json = JSONObject(fetchJsonText("$scheme://$host$path"))
-
+            val html = downloadPageHtml("/hockey/tournament/khl/table/")
             val westTeams = setOf(
                 "Динамо Мн", "Динамо-Минск", "Локомотив", "СКА", "ЦСКА", "Динамо М",
                 "Динамо Москва", "Спартак", "Северсталь", "Торпедо", "Витязь", "ХК Сочи", "Куньлунь"
             )
 
-            val rows = json.optJSONArray("table") ?: json.optJSONArray("teams") ?: return Pair(emptyList(), emptyList())
-            for (i in 0 until rows.length()) {
-                val r = rows.getJSONObject(i)
-                val team = r.optJSONObject("team")?.optString("name")
-                    ?: r.optString("name", "")
-                if (team.isBlank()) continue
+            val trRegex = Regex("""<tr[^>]*>([\s\S]*?)</tr>""", RegexOption.IGNORE_CASE)
+            val teamRegex = Regex("""<a[^>]*title="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+            val tdNumRegex = Regex("""<td[^>]*>\s*(\d+)\s*</td>""", RegexOption.IGNORE_CASE)
 
-                val games = r.optInt("matches", r.optInt("games", 0))
-                val wins = r.optInt("win", 0) + r.optInt("win_ot", 0) + r.optInt("win_bul", 0)
-                val losses = r.optInt("lose", 0) + r.optInt("lose_ot", 0) + r.optInt("lose_bul", 0)
-                val gf = r.optInt("goals_for", 0)
-                val ga = r.optInt("goals_against", 0)
-                val pts = r.optInt("points", 0)
+            for (tr in trRegex.findAll(html)) {
+                val rowHtml = tr.groupValues[1]
+                val teamMatch = teamRegex.find(rowHtml) ?: continue
+                val team = teamMatch.groupValues[1].trim()
+                if (team.length !in 2..30) continue
 
-                val item = KhlStandingRow(
-                    rank = 0,
-                    team = team,
-                    games = games,
-                    wins = wins,
-                    losses = losses,
-                    goalsDiff = "$gf-$ga",
-                    points = pts,
-                    isPlayoffZone = true
-                )
+                val nums = tdNumRegex.findAll(rowHtml)
+                    .mapNotNull { it.groupValues[1].trim().toIntOrNull() }
+                    .toList()
 
-                if (westTeams.any { team.contains(it, ignoreCase = true) }) {
-                    west.add(item)
-                } else {
-                    east.add(item)
+                // В таблице: [Место, Игры, В, ВО, ВБ, ПБ, ПО, П, Шайбы_Заб, Шайбы_Проп, Очки]
+                if (nums.size >= 10) {
+                    val games = nums[1]
+                    val wins = nums[2] + nums[3] + nums[4]
+                    val losses = nums[5] + nums[6] + nums[7]
+                    val gf = nums[8]
+                    val ga = nums[9]
+                    val pts = nums.last()
+
+                    val item = KhlStandingRow(
+                        rank = 0,
+                        team = team,
+                        games = games,
+                        wins = wins,
+                        losses = losses,
+                        goalsDiff = "$gf-$ga",
+                        points = pts,
+                        isPlayoffZone = true
+                    )
+
+                    if (westTeams.any { team.contains(it, ignoreCase = true) }) {
+                        west.add(item)
+                    } else {
+                        east.add(item)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -210,5 +216,7 @@ object KhlRepository {
     }
 }
 // === [КОНЕЦ БЛОКА 2] ===
+
+
 
 
