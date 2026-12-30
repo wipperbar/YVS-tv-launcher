@@ -369,7 +369,7 @@ fun LauncherModalsHost(
         )
     }
 
-    if (showKhlModal && khlData != null) {
+    if (showKhlModal) {
         KhlDetailsDialog(
             khlData = khlData,
             onWatchBroadcast = {
@@ -411,6 +411,7 @@ fun LauncherModalsHost(
     }
 }
 // === [КОНЕЦ БЛОКА 3] ===
+
 
 
 
