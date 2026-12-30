@@ -1,4 +1,4 @@
-// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА РЕАЛЬНЫХ МАТЧЕЙ ИЗ API-SPORTS] ===
+// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА МАТЧЕЙ ПО ДАТЕ ИЗ API-SPORTS] ===
 package com.yvs.tvlauncher
 
 import android.content.Context
@@ -93,11 +93,11 @@ object KhlRepository {
     suspend fun fetchKhlData(): KhlDashboardData = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val cached = cachedData
-        if (cached != null && !cached.isError && (now - lastFetchTimestamp) < 30 * 60 * 1000L) {
+        if (cached != null && cached.matches.isNotEmpty() && (now - lastFetchTimestamp) < 15 * 60 * 1000L) {
             return@withContext cached
         }
 
-        val matches = loadGamesFromApi()
+        val matches = loadGamesByDateFromApi()
         val (west, east) = loadStandingsFromApi()
         val fresh = KhlDashboardData(
             matches = matches,
@@ -105,89 +105,87 @@ object KhlRepository {
             eastTable = east,
             isError = matches.isEmpty() && west.isEmpty()
         )
-        if (!fresh.isError) {
+        if (fresh.matches.isNotEmpty()) {
             cachedData = fresh
             lastFetchTimestamp = now
         }
         fresh
     }
 
-    private fun loadGamesFromApi(): List<KhlMatch> {
+    private fun loadGamesByDateFromApi(): List<KhlMatch> {
         val result = mutableListOf<KhlMatch>()
-        val json = callApiSports("games?league=35&season=2026&timezone=Europe/Minsk") ?: return emptyList()
-        val response = json.optJSONArray("response") ?: return emptyList()
+        val minskTz = TimeZone.getTimeZone("Europe/Minsk")
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = minskTz }
 
-        val cal = Calendar.getInstance()
-        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance(minskTz)
         val todayStr = fmt.format(cal.time)
         cal.add(Calendar.DAY_OF_YEAR, -1)
         val yesterdayStr = fmt.format(cal.time)
-        cal.add(Calendar.DAY_OF_YEAR, 2)
-        val tomorrowStr = fmt.format(cal.time)
 
-        val validDates = setOf(yesterdayStr, todayStr, tomorrowStr)
+        val datesToQuery = listOf(todayStr to "Сегодня", yesterdayStr to "Вчера")
 
-        for (i in 0 until response.length()) {
-            val g = response.getJSONObject(i)
-            val dateFull = g.optString("date", "")
-            val dateOnly = dateFull.take(10)
-            if (dateOnly !in validDates) continue
+        for ((dateParam, dayLabel) in datesToQuery) {
+            val json = callApiSports("games?league=35&date=$dateParam") ?: continue
+            val response = json.optJSONArray("response") ?: continue
 
-            val id = g.optInt("id", i).toString()
-            val timeStr = g.optString("time", "").take(5)
-            val statusObj = g.optJSONObject("status")
-            val shortStatus = statusObj?.optString("short", "") ?: ""
+            for (i in 0 until response.length()) {
+                val g = response.getJSONObject(i)
+                val id = g.optInt("id", result.size).toString()
+                val timestampSec = g.optLong("timestamp", 0L)
+                val timeStr = if (timestampSec > 0L) {
+                    SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = minskTz }.format(Date(timestampSec * 1000L))
+                } else {
+                    g.optString("time", "").take(5)
+                }
 
-            val teamsObj = g.optJSONObject("teams")
-            val home = translateKhlTeam(teamsObj?.optJSONObject("home")?.optString("name") ?: "")
-            val away = translateKhlTeam(teamsObj?.optJSONObject("away")?.optString("name") ?: "")
+                val statusObj = g.optJSONObject("status")
+                val shortStatus = statusObj?.optString("short", "") ?: ""
 
-            val scoresObj = g.optJSONObject("scores")
-            val hScore = if (scoresObj != null && !scoresObj.isNull("home")) scoresObj.optInt("home").toString() else "-"
-            val aScore = if (scoresObj != null && !scoresObj.isNull("away")) scoresObj.optInt("away").toString() else "-"
+                val teamsObj = g.optJSONObject("teams")
+                val home = translateKhlTeam(teamsObj?.optJSONObject("home")?.optString("name") ?: "")
+                val away = translateKhlTeam(teamsObj?.optJSONObject("away")?.optString("name") ?: "")
 
-            val periodsObj = g.optJSONObject("periods")
-            val p1 = periodsObj?.optString("first", "")?.takeIf { it != "null" && it.isNotBlank() }
-            val p2 = periodsObj?.optString("second", "")?.takeIf { it != "null" && it.isNotBlank() }
-            val p3 = periodsObj?.optString("third", "")?.takeIf { it != "null" && it.isNotBlank() }
-            val ot = periodsObj?.optString("overtime", "")?.takeIf { it != "null" && it.isNotBlank() }
+                val scoresObj = g.optJSONObject("scores")
+                val hScore = if (scoresObj != null && !scoresObj.isNull("home")) scoresObj.optInt("home").toString() else "-"
+                val aScore = if (scoresObj != null && !scoresObj.isNull("away")) scoresObj.optInt("away").toString() else "-"
 
-            val periodsList = listOfNotNull(p1, p2, p3, ot)
-            val periodsText = if (periodsList.isNotEmpty()) {
-                "По периодам: ${periodsList.joinToString(", ")}"
-            } else {
-                "Начало в $timeStr (Минск)"
-            }
+                val periodsObj = g.optJSONObject("periods")
+                val p1 = periodsObj?.optString("first", "")?.takeIf { it != "null" && it.isNotBlank() }
+                val p2 = periodsObj?.optString("second", "")?.takeIf { it != "null" && it.isNotBlank() }
+                val p3 = periodsObj?.optString("third", "")?.takeIf { it != "null" && it.isNotBlank() }
+                val ot = periodsObj?.optString("overtime", "")?.takeIf { it != "null" && it.isNotBlank() }
 
-            val isLive = shortStatus in setOf("P1", "P2", "P3", "OT", "PT", "BT")
-            val isFinished = shortStatus in setOf("FT", "AOT", "AP")
-            val dayLabel = when (dateOnly) {
-                todayStr -> "Сегодня"
-                yesterdayStr -> "Вчера"
-                tomorrowStr -> "Завтра"
-                else -> dateOnly
-            }
+                val periodsList = listOfNotNull(p1, p2, p3, ot)
+                val periodsText = if (periodsList.isNotEmpty()) {
+                    "По периодам: ${periodsList.joinToString(", ")}"
+                } else {
+                    "Начало в $timeStr (Минск)"
+                }
 
-            result.add(
-                KhlMatch(
-                    id = id,
-                    dayLabel = dayLabel,
-                    timeOrStatus = when {
-                        isLive -> "Идет ($shortStatus)"
-                        shortStatus == "AOT" -> "Завершен (ОТ)"
-                        shortStatus == "AP" -> "Завершен (Б)"
-                        isFinished -> "Завершен"
-                        else -> "$timeStr МСК"
-                    },
-                    isLive = isLive,
-                    isFinished = isFinished,
-                    homeTeam = home,
-                    awayTeam = away,
-                    homeScore = hScore,
-                    awayScore = aScore,
-                    periodsInfo = periodsText
+                val isLive = shortStatus in setOf("P1", "P2", "P3", "OT", "PT", "BT")
+                val isFinished = shortStatus in setOf("FT", "AOT", "AP")
+
+                result.add(
+                    KhlMatch(
+                        id = id,
+                        dayLabel = dayLabel,
+                        timeOrStatus = when {
+                            isLive -> "Идет ($shortStatus)"
+                            shortStatus == "AOT" -> "Завершен (ОТ)"
+                            shortStatus == "AP" -> "Завершен (Б)"
+                            isFinished -> "Завершен"
+                            else -> "$timeStr МСК"
+                        },
+                        isLive = isLive,
+                        isFinished = isFinished,
+                        homeTeam = home,
+                        awayTeam = away,
+                        homeScore = hScore,
+                        awayScore = aScore,
+                        periodsInfo = periodsText
+                    )
                 )
-            )
+            }
         }
         return result
     }
