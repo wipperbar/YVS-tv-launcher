@@ -2053,14 +2053,27 @@ fun WeatherCityTabContent(
     }
 }
 // === [КОНЕЦ БЛОКА 13] ===
-// === [БЛОК 14: ПОДРОБНОЕ ОКНО КХЛ (КАРКАС И СПИСОК МАТЧЕЙ)] ===
+// === [БЛОК 14: ПОДРОБНОЕ ОКНО КХЛ С РЕАЛЬНЫМ ТАБЛО И ТАБЛИЦЕЙ (WEBVIEW)] ===
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun KhlDetailsDialog(
-    khlData: KhlDashboardData,
+    khlData: KhlDashboardData?,
     onWatchBroadcast: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Матчи, 1 = Таблица Запад, 2 = Таблица Восток
+    val neonCyan = Color(0xFF00E5FF)
+    var selectedSection by remember { mutableIntStateOf(0) } // 0 = Матчи, 1 = Таблица
+
+    val targetUrl = remember(selectedSection) {
+        val scheme = "https"
+        val domain = "yandex"
+        val tld = "by"
+        if (selectedSection == 0) {
+            "$scheme://$domain.$tld/sport/hockey/khl/games"
+        } else {
+            "$scheme://$domain.$tld/sport/hockey/khl/tables"
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -2070,14 +2083,14 @@ fun KhlDetailsDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF090D16))
-                .padding(horizontal = 44.dp, vertical = 24.dp)
+                .padding(horizontal = 36.dp, vertical = 20.dp)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Шапка окна КХЛ как на Яндексе
+                // Шапка окна КХЛ с неоновыми контурами
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 16.dp),
+                        .padding(bottom = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2086,15 +2099,18 @@ fun KhlDetailsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "КХЛ • Сезон 2026/27",
-                            fontSize = 24.sp,
+                            text = "КХЛ • ОНЛАЙН",
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = neonCyan
                         )
 
-                        KhlTabChip(title = "Матчи и расписание", isSelected = selectedTab == 0) { selectedTab = 0 }
-                        KhlTabChip(title = "Таблица • Запад", isSelected = selectedTab == 1) { selectedTab = 1 }
-                        KhlTabChip(title = "Таблица • Восток", isSelected = selectedTab == 2) { selectedTab = 2 }
+                        KhlTabChip(title = "Матчи и расписание", isSelected = selectedSection == 0) {
+                            selectedSection = 0
+                        }
+                        KhlTabChip(title = "Турнирная таблица", isSelected = selectedSection == 1) {
+                            selectedSection = 1
+                        }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2108,8 +2124,8 @@ fun KhlDetailsDialog(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 modifier = Modifier
-                                    .background(if (isActive) Color(0xFF00ACC1) else Color(0xFF00838F))
-                                    .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .background(if (isActive) Color(0xFF00ACC1) else Color(0x2200ACC1))
+                                    .border(if (isActive) 2.dp else 1.dp, Color(0xFF00F0FF), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 16.dp, vertical = 10.dp)
                             )
                         }
@@ -2123,30 +2139,41 @@ fun KhlDetailsDialog(
                                 fontSize = 14.sp,
                                 color = Color.White,
                                 modifier = Modifier
-                                    .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
-                                    .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
+                                    .background(if (isActive) Color(0xFFE53935) else Color(0x22FF1744))
+                                    .border(if (isActive) 2.dp else 1.dp, Color(0xFFFF1744), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 18.dp, vertical = 10.dp)
                             )
                         }
                     }
                 }
 
-                // Содержимое выбранной вкладки
-                when (selectedTab) {
-                    0 -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 360.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            items(khlData.matches, key = { it.id }) { match ->
-                                KhlMatchDetailCard(match = match, onWatchClick = onWatchBroadcast)
+                // Встроенный WebView с актуальным табло и таблицей КХЛ
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, neonCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .background(Color(0xFF0F172A))
+                ) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            android.webkit.WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.loadWithOverviewMode = true
+                                settings.useWideViewPort = true
+                                settings.userAgentString = "Mozilla/5.0 (Linux; Android 11; TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                                webViewClient = android.webkit.WebViewClient()
+                                loadUrl(targetUrl)
                             }
-                        }
-                    }
-                    1 -> KhlStandingsTableView(rows = khlData.westTable)
-                    2 -> KhlStandingsTableView(rows = khlData.eastTable)
+                        },
+                        update = { webView ->
+                            if (webView.url != targetUrl) {
+                                webView.loadUrl(targetUrl)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
@@ -2159,6 +2186,7 @@ fun KhlTabChip(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val neonCyan = Color(0xFF00E5FF)
     TvAirMouseButton(
         onClick = onClick,
         modifier = Modifier.clip(RoundedCornerShape(10.dp))
@@ -2171,84 +2199,23 @@ fun KhlTabChip(
             modifier = Modifier
                 .background(
                     when {
-                        isActive -> Color(0xFF0288D1)
-                        isSelected -> Color(0xFF1E3A5F)
-                        else -> Color(0x22FFFFFF)
+                        isActive -> neonCyan.copy(alpha = 0.28f)
+                        isSelected -> neonCyan.copy(alpha = 0.16f)
+                        else -> Color(0xE60A0F1C)
                     }
                 )
-                .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                .border(
+                    width = if (isActive || isSelected) 2.dp else 1.dp,
+                    color = if (isActive || isSelected) neonCyan else neonCyan.copy(alpha = 0.4f),
+                    shape = RoundedCornerShape(10.dp)
+                )
                 .padding(horizontal = 14.dp, vertical = 9.dp)
         )
     }
 }
-
-@Composable
-fun KhlMatchDetailCard(
-    match: KhlMatch,
-    onWatchClick: () -> Unit
-) {
-    val isDinamo = match.homeTeam.contains("Динамо-Минск", true) || match.awayTeam.contains("Динамо-Минск", true)
-
-    TvAirMouseButton(
-        onClick = onWatchClick,
-        modifier = Modifier.clip(RoundedCornerShape(14.dp))
-    ) { isActive ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(if (isDinamo) Color(0xFF132744) else Color(0xFF141B29))
-                .border(
-                    width = if (isActive) 3.dp else 1.dp,
-                    color = if (isActive) Color(0xFF38BDF8) else Color(0x28FFFFFF),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${match.dayLabel} • ${match.timeOrStatus}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (match.isLive) Color(0xFF4ADE80) else Color(0xFF38BDF8)
-                )
-                if (isDinamo) {
-                    Text(
-                        text = "★ ДИНАМО-МИНСК",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFACC15)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(text = match.homeTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(text = match.awayTeam, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE2E8F0))
-                }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(text = match.homeScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Text(text = match.awayScore, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                }
-            }
-
-            Text(
-                text = match.periodsInfo,
-                fontSize = 12.sp,
-                color = Color(0xFF94A3B8)
-            )
-        }
-    }
-}
 // === [КОНЕЦ БЛОКА 14] ===
+
+
 
 // === [БЛОК 15: ТУРНИРНАЯ ТАБЛИЦА КХЛ (ЗАПАД / ВОСТОК)] ===
 @Composable
