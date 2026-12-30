@@ -1,14 +1,11 @@
-// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА МАТЧЕЙ ИЗ ОТКРЫТОГО JSON API] ===
+// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ПАРСИНГ РЕАЛЬНЫХ МАТЧЕЙ] ===
 package com.yvs.tvlauncher
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.*
 
 data class KhlMatch(
     val id: String,
@@ -68,18 +65,23 @@ object KhlRepository {
         }
     }
 
-    private fun fetchJsonText(fullUrl: String): String {
-        val conn = URL(fullUrl).openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11; TV)")
-        conn.setRequestProperty("Accept", "application/json")
-        conn.connectTimeout = 8000
-        conn.readTimeout = 8000
+    private fun downloadPageHtml(path: String): String {
+        val scheme = "https"
+        val sub = "www"
+        val domain = "sports"
+        val tld = "ru"
+        val url = URL("$scheme://$sub.$domain.$tld$path")
+        val conn = url.openConnection() as HttpURLConnection
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+        conn.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9")
+        conn.connectTimeout = 9000
+        conn.readTimeout = 9000
         return conn.inputStream.bufferedReader().readText()
     }
 
     suspend fun fetchKhlData(): KhlDashboardData = withContext(Dispatchers.IO) {
-        val matches = loadKhlMatchesFromJson()
-        val (west, east) = loadKhlStandingsFromJson()
+        val matches = parseMatchesFromHtml()
+        val (west, east) = parseStandingsFromHtml()
         KhlDashboardData(
             matches = matches,
             westTable = west,
@@ -88,57 +90,65 @@ object KhlRepository {
         )
     }
 
-    private fun loadKhlMatchesFromJson(): List<KhlMatch> {
+    private fun parseMatchesFromHtml(): List<KhlMatch> {
         val result = mutableListOf<KhlMatch>()
         try {
-            val scheme = "https"
-            val host = "www.sports.ru"
-            val path = "/hockey/tournament/khl/calendar/json/"
-            val json = JSONObject(fetchJsonText("$scheme://$host$path"))
-            val items = json.optJSONArray("matches") ?: json.optJSONArray("events") ?: return emptyList()
+            val html = downloadPageHtml("/hockey/tournament/khl/calendar/")
+            // Разбираем строки таблицы матчей на странице календаря sports.ru
+            val trRegex = Regex("""<tr[^>]*>([\s\S]*?)</tr>""", RegexOption.IGNORE_CASE)
+            val linkRegex = Regex("""<a[^>]*title="([^"]+)"[^>]*>""", RegexOption.IGNORE_CASE)
+            val scoreRegex = Regex("""<b>\s*(\d+)\s*:\s*(\d+)\s*</b>""", RegexOption.IGNORE_CASE)
+            val timeRegex = Regex("""(\d{2}:\d{2})""")
 
-            for (i in 0 until items.length().coerceAtMost(20)) {
-                val m = items.getJSONObject(i)
-                val id = m.optString("id", "m_$i")
-                val home = m.optJSONObject("home")?.optString("name")
-                    ?: m.optString("home_team", "")
-                val away = m.optJSONObject("away")?.optString("name")
-                    ?: m.optString("away_team", "")
-                if (home.isBlank() || away.isBlank()) continue
+            var idx = 0
+            for (tr in trRegex.findAll(html)) {
+                val rowHtml = tr.groupValues[1]
+                if (!rowHtml.contains("/hockey/match/") && !rowHtml.contains("score")) continue
 
-                val status = m.optString("status", "")
-                val timeStr = m.optString("time", "").take(5)
-                val dateStr = m.optString("date", "Сегодня")
-                val hScore = m.optString("home_score", "-")
-                val aScore = m.optString("away_score", "-")
-                val finished = status.contains("finish", true) || status.contains("end", true) || (hScore != "-" && hScore != "null" && hScore.isNotEmpty())
-                val live = status.contains("live", true) || status.contains("play", true)
+                val teams = linkRegex.findAll(rowHtml)
+                    .map { it.groupValues[1].trim() }
+                    .filter { it.length in 2..30 && !it.contains("КХЛ", true) && !it.contains("Матч", true) }
+                    .distinct()
+                    .toList()
 
-                result.add(
-                    KhlMatch(
-                        id = id,
-                        dayLabel = dateStr,
-                        timeOrStatus = when {
-                            live -> "Идет матч"
-                            finished -> "Завершен"
-                            timeStr.isNotEmpty() -> "$timeStr МСК"
-                            else -> "Анонс"
-                        },
-                        isLive = live,
-                        isFinished = finished,
-                        homeTeam = home,
-                        awayTeam = away,
-                        homeScore = if (finished || live) hScore else "-",
-                        awayScore = if (finished || live) aScore else "-",
-                        periodsInfo = m.optString("periods", if (finished) "Официальный результат" else "Начало в $timeStr")
+                if (teams.size >= 2) {
+                    val home = teams[0]
+                    val away = teams[1]
+                    val scoreMatch = scoreRegex.find(rowHtml)
+                    val timeMatch = timeRegex.find(rowHtml)
+
+                    val finished = scoreMatch != null
+                    val hScore = scoreMatch?.groupValues?.get(1) ?: "-"
+                    val aScore = scoreMatch?.groupValues?.get(2) ?: "-"
+                    val timeStr = timeMatch?.groupValues?.get(1) ?: ""
+
+                    result.add(
+                        KhlMatch(
+                            id = "sp_${idx++}",
+                            dayLabel = "КХЛ",
+                            timeOrStatus = when {
+                                finished -> "Завершен"
+                                timeStr.isNotEmpty() -> "$timeStr МСК"
+                                else -> "По расписанию"
+                            },
+                            isLive = false,
+                            isFinished = finished,
+                            homeTeam = home,
+                            awayTeam = away,
+                            homeScore = hScore,
+                            awayScore = aScore,
+                            periodsInfo = if (finished) "Официальный счет" else "Начало в $timeStr"
+                        )
                     )
-                )
+                }
+                if (result.size >= 18) break
             }
         } catch (_: Exception) {
         }
         return result
     }
 // === [КОНЕЦ БЛОКА 1] ===
+
 
 
 // === [БЛОК 2: ЗАГРУЗКА ТУРНИРНОЙ ТАБЛИЦЫ КХЛ ИЗ ОТКРЫТОГО JSON API] ===
