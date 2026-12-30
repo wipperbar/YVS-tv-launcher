@@ -286,17 +286,19 @@ object SystemUtils {
             .apply()
     }
 
+    // Открытие меню выбора портов HDMI / AV без запуска ТВ-тюнера
     fun openTvInputs(context: Context) {
         val intents = listOf(
-            Intent("com.android.tv.action.OPEN_INPUT_PICKER"),
-            Intent("android.media.tv.action.SETUP_INPUTS"),
-            Intent("com.xiaomi.mitv.action.INPUT_SOURCE_DIALOG"),
             Intent().apply {
-                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.SourceDialogActivity")
+                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.ui.source.SourceActivity")
             },
             Intent().apply {
-                setClassName("com.mitv.tvhome", "com.mitv.tvhome.source.SourceActivity")
-            }
+                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.SourceSelectActivity")
+            },
+            Intent().apply {
+                setClassName("com.android.tv.settings", "com.android.tv.settings.inputmethod.InputsActivity")
+            },
+            Intent("com.xiaomi.mitv.action.SHOW_INPUT_SOURCE")
         )
         for (intent in intents) {
             try {
@@ -365,4 +367,5 @@ object SystemUtils {
         }
     }
 // === [КОНЕЦ БЛОКА 4] ===
+
 }
