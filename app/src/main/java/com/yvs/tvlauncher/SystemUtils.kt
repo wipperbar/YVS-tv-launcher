@@ -258,38 +258,19 @@ object SystemUtils {
     }
 
 // === [КОНЕЦ БЛОКА 2] ===
-// === [БЛОК 3: ЧТЕНИЕ ТЕМПЕРАТУРЫ ЧИПСЕТА (CPU)] ===
-    fun getCpuTemperatureC(): Int? {
-        val paths = mutableListOf<String>()
-        for (i in 0..9) {
-            paths.add("/sys/class/thermal/thermal_zone$i/temp")
-            paths.add("/sys/devices/virtual/thermal/thermal_zone$i/temp")
+// === [БЛОК 3: ПОДСЧЕТ СВОБОДНОГО МЕСТА НА ДИСКЕ (ГБ)] ===
+    fun getFreeDiskSpaceText(): String {
+        return try {
+            val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            val freeBytes = stat.availableBlocksLong * stat.blockSizeLong
+            val freeGb = freeBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+            String.format("%.1f ГБ", freeGb)
+        } catch (_: Exception) {
+            "-- ГБ"
         }
-        paths.add("/sys/class/hwmon/hwmon0/temp1_input")
-        paths.add("/sys/class/hwmon/hwmon1/temp1_input")
-
-        for (path in paths) {
-            try {
-                val file = File(path)
-                if (file.exists() && file.canRead()) {
-                    val raw = file.readText().trim().toFloatOrNull() ?: continue
-                    val celsius = when {
-                        raw > 10000 -> (raw / 1000f).toInt()
-                        raw > 1000 -> (raw / 100f).toInt()
-                        raw > 150 -> (raw / 10f).toInt()
-                        else -> raw.toInt()
-                    }
-                    if (celsius in 20..115) {
-                        return celsius
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return null
     }
 // === [КОНЕЦ БЛОКА 3] ===
-// === [БЛОК 4: ВХОДЫ HDMI, USB И ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ] ===
+// === [БЛОК 4: ИСТОЧНИК СИГНАЛА (ВХОДЫ), УВЕДОМЛЕНИЯ, USB И ПРОФИЛЬ] ===
     private const val KEY_PROFILE_NAME = "user_profile_name"
 
     fun getProfileName(context: Context): String {
@@ -307,11 +288,15 @@ object SystemUtils {
 
     fun openTvInputs(context: Context) {
         val intents = listOf(
-            Intent("com.xiaomi.mitv.tvplayer.action.INPUT_SOURCE"),
-            Intent("android.intent.action.VIEW").apply {
-                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.InputSourceActivity")
+            Intent("com.android.tv.action.OPEN_INPUT_PICKER"),
+            Intent("android.media.tv.action.SETUP_INPUTS"),
+            Intent("com.xiaomi.mitv.action.INPUT_SOURCE_DIALOG"),
+            Intent().apply {
+                setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.SourceDialogActivity")
             },
-            Intent("android.media.tv.action.SETUP_INPUTS")
+            Intent().apply {
+                setClassName("com.mitv.tvhome", "com.mitv.tvhome.source.SourceActivity")
+            }
         )
         for (intent in intents) {
             try {
@@ -323,6 +308,32 @@ object SystemUtils {
         }
         try {
             context.startActivity(Intent(android.provider.Settings.ACTION_DISPLAY_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+        }
+    }
+
+    fun openNotifications(context: Context) {
+        val intents = listOf(
+            Intent().apply {
+                setClassName("com.xiaomi.mitv.systemui", "com.xiaomi.mitv.systemui.notification.NotificationCenterActivity")
+            },
+            Intent().apply {
+                setClassName("com.android.tv.settings", "com.android.tv.settings.device.apps.NotificationsActivity")
+            },
+            Intent(android.provider.Settings.ACTION_ALL_APPS_NOTIFICATION_SETTINGS)
+        )
+        for (intent in intents) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         } catch (_: Exception) {
@@ -354,5 +365,4 @@ object SystemUtils {
         }
     }
 // === [КОНЕЦ БЛОКА 4] ===
-
 }
