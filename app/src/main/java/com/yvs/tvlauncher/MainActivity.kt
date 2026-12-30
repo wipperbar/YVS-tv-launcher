@@ -2074,9 +2074,10 @@ fun KhlDetailsDialog(
         when (selectedSection) {
             0 -> "https://www.$host/stat/hockey/#2026-12-30"
             1 -> "https://www.$host/hockey/_superleague/tournament/6646/table/"
-            else -> "https://news.by"
+            else -> "https://news.by/televidenie/belarus-5"
         }
     }
+
 
 
     Dialog(
