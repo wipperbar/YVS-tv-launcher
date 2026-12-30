@@ -399,7 +399,7 @@ fun LauncherModalsHost(
 }
 // === [КОНЕЦ БЛОКА 3] ===
 
-// === [БЛОК 4: ЛЕВАЯ ВЕРТИКАЛЬНАЯ ПОЛОСКА (ПОГОДА, МИКРОФОН, СКОРОСТЬ СЕТИ, CPU И RAM)] ===
+// === [БЛОК 4: ЛЕВАЯ ВЕРТИКАЛЬНАЯ ПОЛОСКА (ПОГОДА, МИКРОФОН, СЕТЬ, ДИСК И RAM)] ===
 @Composable
 fun LeftUtilityStrip(
     weather: WeatherData?,
@@ -409,9 +409,9 @@ fun LeftUtilityStrip(
     val context = LocalContext.current
     var networkSpeedText by remember { mutableStateOf("0 КБ/с") }
     var freeRamPercent by remember { mutableIntStateOf(SystemUtils.getFreeRamPercent(context)) }
-    var cpuTempC by remember { mutableStateOf(SystemUtils.getCpuTemperatureC()) }
+    var freeDiskText by remember { mutableStateOf(SystemUtils.getFreeDiskSpaceText()) }
 
-    // Живой замер скорости сети, температуры чипсета и свободной RAM каждые 2 секунды
+    // Живой замер скорости сети, свободного места на диске и RAM каждые 2 секунды
     LaunchedEffect(Unit) {
         var lastBytes = SystemUtils.getTotalRxTxBytes()
         while (true) {
@@ -421,7 +421,7 @@ fun LeftUtilityStrip(
             lastBytes = currentBytes
             networkSpeedText = SystemUtils.formatNetworkSpeed(delta)
             freeRamPercent = SystemUtils.getFreeRamPercent(context)
-            cpuTempC = SystemUtils.getCpuTemperatureC()
+            freeDiskText = SystemUtils.getFreeDiskSpaceText()
         }
     }
 
@@ -535,13 +535,7 @@ fun LeftUtilityStrip(
             )
         }
 
-        // 4. ТЕМПЕРАТУРА ЧИПСЕТА (CPU)
-        val tempColor = when {
-            cpuTempC == null -> Color(0xFF94A3B8)
-            cpuTempC!! >= 75 -> Color(0xFFEF4444) // Красный при перегреве
-            cpuTempC!! >= 60 -> Color(0xFFFACC15) // Желтый при нагрузке
-            else -> Color(0xFF4ADE80)             // Зеленый в норме
-        }
+        // 4. СВОБОДНОЕ МЕСТО НА ДИСКЕ
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -551,20 +545,22 @@ fun LeftUtilityStrip(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
-                imageVector = Icons.Default.Thermostat,
-                contentDescription = "Температура чипсета",
-                tint = tempColor,
+                imageVector = Icons.Default.Storage,
+                contentDescription = "Свободно на диске",
+                tint = Color(0xFF38BDF8),
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (cpuTempC != null) "${cpuTempC}°C" else "--°",
-                fontSize = 12.sp,
+                text = freeDiskText,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = tempColor
+                color = Color.White,
+                maxLines = 1,
+                textAlign = TextAlign.Center
             )
             Text(
-                text = "CPU",
+                text = "Диск",
                 fontSize = 9.sp,
                 color = Color(0xFF94A3B8)
             )
@@ -617,6 +613,7 @@ fun LeftUtilityStrip(
 }
 // === [КОНЕЦ БЛОКА 4] ===
 
+
 // === [БЛОК 5: ВЕРХНЯЯ ПАНЕЛЬ В СТИЛЕ XIAOMI И 3 ПЛИТКИ YOUTUBE] ===
 @Composable
 fun TopStatusBar(
@@ -644,7 +641,6 @@ fun TopStatusBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top
     ) {
-        // Слева: часы и дата
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -664,7 +660,6 @@ fun TopStatusBar(
             )
         }
 
-        // Справа: круглые кнопки в стиле Xiaomi TV (Уведомления, Входы, USB, Настройки, Меню, Профиль)
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -672,15 +667,7 @@ fun TopStatusBar(
             XiaomiCircleActionButton(
                 icon = Icons.Default.Notifications,
                 label = "Уведомления",
-                onClick = {
-                    try {
-                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        })
-                    } catch (_: Exception) {
-                        onOpenTvSettings()
-                    }
-                }
+                onClick = { SystemUtils.openNotifications(context) }
             )
 
             XiaomiCircleActionButton(
@@ -707,7 +694,6 @@ fun TopStatusBar(
                 onClick = onOpenLauncherSettings
             )
 
-            // Кнопка профиля xiaomiborovki с фиолетовым кружком
             XiaomiProfileButton(
                 profileName = profileName,
                 onClick = {
@@ -859,6 +845,7 @@ fun YouTubeThreeTileShelf(
     }
 }
 // === [КОНЕЦ БЛОКА 5] ===
+
 
 // === [БЛОК 6: ПОЛКА КАНАЛОВ VOKA И КАРТОЧКА КОНТЕНТА] ===
 @Composable
@@ -1723,7 +1710,9 @@ fun ContextMenuOption(
     }
 }
 // === [КОНЕЦ БЛОКА 10] ===
-// === [БЛОК 11: КАРКАС ОКНА НАСТРОЕК ПРОГРАММЫ] ===
+
+
+// === [БЛОК 11: ДВУХПАНЕЛЬНОЕ МЕНЮ НАСТРОЕК ПРОГРАММЫ] ===
 @Composable
 fun LauncherSettingsDialog(
     currentWeather: WeatherData?,
@@ -1731,7 +1720,7 @@ fun LauncherSettingsDialog(
     onWallpaperChanged: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(0) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1741,100 +1730,302 @@ fun LauncherSettingsDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFF090D16))
-                .padding(horizontal = 48.dp, vertical = 22.dp)
+                .padding(horizontal = 44.dp, vertical = 28.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Верхний заголовок и кнопка закрытия
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 20.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "Настройки YVS TV Launcher",
-                        fontSize = 24.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvAirMouseButton(
-                            onClick = {
-                                try {
-                                    val homeSettings = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(homeSettings)
-                                } catch (_: Exception) {
-                                    val selector = Intent(Intent.ACTION_MAIN).apply {
-                                        addCategory(Intent.CATEGORY_HOME)
-                                    }
-                                    val chooser = Intent.createChooser(selector, "Выберите главный экран").apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(chooser)
-                                }
-                            },
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                        ) { isActive ->
-                            Text(
-                                text = "⌂ Назначить лаунчером по умолчанию",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1565C0))
-                                    .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                            )
-                        }
-
-                        TvAirMouseButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                        ) { isActive ->
-                            Text(
-                                text = "✕ Закрыть",
-                                fontSize = 15.sp,
-                                color = Color.White,
-                                modifier = Modifier
-                                    .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
-                                    .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 18.dp, vertical = 10.dp)
-                            )
-                        }
+                    TvAirMouseButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    ) { isActive ->
+                        Text(
+                            text = "✕ Закрыть",
+                            fontSize = 16.sp,
+                            color = Color.White,
+                            modifier = Modifier
+                                .background(if (isActive) Color(0xFFE53935) else Color(0x33FFFFFF))
+                                .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 22.dp, vertical = 10.dp)
+                        )
                     }
                 }
 
-                WeatherAndWallpaperSettingsSection(
-                    currentWeather = currentWeather,
-                    onWeatherUpdated = onWeatherUpdated,
-                    onWallpaperChanged = onWallpaperChanged
-                )
+                // Двухпанельный контент: слева меню разделов, справа активная панель
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    // ЛЕВАЯ КОЛОНКА ВКЛАДОК
+                    Column(
+                        modifier = Modifier
+                            .width(250.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFF111827), shape = RoundedCornerShape(16.dp))
+                            .border(1.dp, Color(0x22FFFFFF), shape = RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        SettingsTabButton(
+                            icon = Icons.Default.Home,
+                            title = "Система и Запуск",
+                            isSelected = selectedTab == 0,
+                            onClick = { selectedTab = 0 }
+                        )
+                        SettingsTabButton(
+                            icon = Icons.Default.Cloud,
+                            title = "Погода и Город",
+                            isSelected = selectedTab == 1,
+                            onClick = { selectedTab = 1 }
+                        )
+                        SettingsTabButton(
+                            icon = Icons.Default.Wallpaper,
+                            title = "Обои и Фон",
+                            isSelected = selectedTab == 2,
+                            onClick = { selectedTab = 2 }
+                        )
+                    }
 
-                GitHubUpdateSettingsSection()
+                    // ПРАВАЯ ПАНЕЛЬ НАСТРОЕК
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(Color(0xFF141B29), shape = RoundedCornerShape(16.dp))
+                            .border(1.dp, Color(0x28FFFFFF), shape = RoundedCornerShape(16.dp))
+                            .padding(24.dp)
+                    ) {
+                        when (selectedTab) {
+                            0 -> SystemAndUpdateTabContent()
+                            1 -> WeatherCityTabContent(
+                                currentWeather = currentWeather,
+                                onWeatherUpdated = onWeatherUpdated
+                            )
+                            2 -> WallpaperTabContent(onWallpaperChanged = onWallpaperChanged)
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+@Composable
+fun SettingsTabButton(
+    icon: ImageVector,
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    TvAirMouseButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+    ) { isActive ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    when {
+                        isActive -> Color(0xFF0288D1)
+                        isSelected -> Color(0xFF1E3A5F)
+                        else -> Color.Transparent
+                    }
+                )
+                .border(
+                    width = if (isActive) 2.5.dp else 0.dp,
+                    color = Color.White,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                fontWeight = if (isSelected || isActive) FontWeight.Bold else FontWeight.Medium,
+                color = Color.White
+            )
         }
     }
 }
 // === [КОНЕЦ БЛОКА 11] ===
 
 
-// === [БЛОК 12: НАСТРОЙКИ ГОРОДА ПОГОДЫ И ФОНОВОЙ КАРТИНКИ] ===
+// === [БЛОК 12: ВКЛАДКИ «СИСТЕМА И ЗАПУСК» И «ОБОИ И ФОН»] ===
 @Composable
-fun WeatherAndWallpaperSettingsSection(
-    currentWeather: WeatherData?,
-    onWeatherUpdated: (WeatherData?) -> Unit,
-    onWallpaperChanged: (String?) -> Unit
-) {
+fun SystemAndUpdateTabContent() {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
-    var cityInput by remember { mutableStateOf(currentWeather?.city ?: "Барановичи") }
-    var cityStatus by remember { mutableStateOf("Текущий город: ${currentWeather?.city ?: "Барановичи"}") }
+    var githubUser by remember { mutableStateOf(SystemUtils.getGithubUser(context)) }
+    var updateStatus by remember { mutableStateOf("Репозиторий: wipperbar/YVS-tv-launcher") }
+    var isUpdating by remember { mutableStateOf(false) }
 
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Text(
+            text = "Система и запуск при старте ТВ",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            TvAirMouseButton(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch (_: Exception) {
+                        val selector = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
+                        context.startActivity(Intent.createChooser(selector, "Выберите главный экран").apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                },
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            ) { isActive ->
+                Text(
+                    text = "1. Назначить по умолчанию",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                )
+            }
+
+            TvAirMouseButton(
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    } catch (_: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        })
+                    }
+                },
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            ) { isActive ->
+                Text(
+                    text = "2. Служба «Домик» (Спец. возможности)",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color(0x22FFFFFF))
+        )
+
+        Text(
+            text = "Обновление программы с GitHub",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            OutlinedTextField(
+                value = githubUser,
+                onValueChange = { githubUser = it },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color(0xFF38BDF8),
+                    unfocusedBorderColor = Color(0x55FFFFFF)
+                ),
+                modifier = Modifier.width(220.dp)
+            )
+
+            TvAirMouseButton(
+                onClick = {
+                    if (!isUpdating && githubUser.isNotBlank()) {
+                        SystemUtils.saveGithubUser(context, githubUser)
+                        isUpdating = true
+                        updateStatus = "Поиск свежего релиза..."
+                        coroutineScope.launch {
+                            val release = SystemUtils.checkGitHubUpdate(githubUser)
+                            if (release != null) {
+                                updateStatus = "Скачивание ${release.tagName}..."
+                                val ok = SystemUtils.downloadAndInstallApk(context, release.apkUrl)
+                                updateStatus = if (ok) "Запуск установки ${release.tagName}" else "Ошибка загрузки APK"
+                            } else {
+                                updateStatus = "Релизы не найдены"
+                            }
+                            isUpdating = false
+                        }
+                    }
+                },
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            ) { isActive ->
+                Text(
+                    text = if (isUpdating) "Загрузка..." else "Проверить и обновить",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (isActive) Color(0xFF43A047) else Color(0xFF2E7D32))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                )
+            }
+        }
+
+        Text(
+            text = updateStatus,
+            fontSize = 14.sp,
+            color = Color(0xFF94A3B8)
+        )
+    }
+}
+
+@Composable
+fun WallpaperTabContent(
+    onWallpaperChanged: (String?) -> Unit
+) {
+    val context = LocalContext.current
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
@@ -1847,160 +2038,173 @@ fun WeatherAndWallpaperSettingsSection(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // 1. ВЫБОР ГОРОДА ДЛЯ ПОГОДЫ
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF141B29), shape = RoundedCornerShape(14.dp))
-                .border(1.dp, Color(0x28FFFFFF), shape = RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "1. Город для прогноза погоды",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = cityInput,
-                    onValueChange = { cityInput = it },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFF38BDF8),
-                        unfocusedBorderColor = Color(0x55FFFFFF)
-                    ),
-                    modifier = Modifier.width(260.dp)
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Text(
+            text = "Фоновая картинка рабочего стола",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+        Text(
+            text = "Выберите любую картинку с внутренней памяти телевизора или USB-флешки.",
+            fontSize = 15.sp,
+            color = Color(0xFF94A3B8)
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TvAirMouseButton(
+                onClick = {
+                    try {
+                        imagePicker.launch("image/*")
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Файловый менеджер не найден", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            ) { isActive ->
+                Text(
+                    text = "Выбрать картинку",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
                 )
+            }
+
+            TvAirMouseButton(
+                onClick = {
+                    SystemUtils.clearWallpaper(context)
+                    onWallpaperChanged(null)
+                    Toast.makeText(context, "Установлен стандартный фон", Toast.LENGTH_SHORT).show()
+                },
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
+            ) { isActive ->
+                Text(
+                    text = "Сбросить на темный фон",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(if (isActive) Color(0xFFD32F2F) else Color(0x33FFFFFF))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 24.dp, vertical = 14.dp)
+                )
+            }
+        }
+    }
+}
+// === [КОНЕЦ БЛОКА 12] ===
+
+
+
+
+
+// === [БЛОК 13: ВКЛАДКА «ПОГОДА И ГОРОД» С БЫСТРЫМ ВЫБОРОМ] ===
+@Composable
+fun WeatherCityTabContent(
+    currentWeather: WeatherData?,
+    onWeatherUpdated: (WeatherData?) -> Unit
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val quickCities = remember {
+        listOf(
+            Triple("Барановичи", 53.1327, 26.0139),
+            Triple("Брест", 52.0975, 23.6877),
+            Triple("Минск", 53.9006, 27.5590),
+            Triple("Гродно", 53.6694, 23.8131),
+            Triple("Гомель", 52.4345, 30.9754),
+            Triple("Витебск", 55.1904, 30.2049),
+            Triple("Могилев", 53.8945, 30.3307)
+        )
+    }
+
+    var cityInput by remember { mutableStateOf(currentWeather?.city ?: "Барановичи") }
+    var statusText by remember {
+        mutableStateOf(
+            if (currentWeather != null) "${currentWeather.city}: ${currentWeather.tempC}°C"
+            else "Выбран город: Барановичи"
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Быстрый выбор города",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+
+        // Кнопки быстрого выбора городов без набора текста
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(quickCities) { (name, lat, lon) ->
+                val isCurrent = (currentWeather?.city ?: "Барановичи").equals(name, ignoreCase = true)
                 TvAirMouseButton(
                     onClick = {
-                        if (cityInput.isNotBlank()) {
-                            cityStatus = "Поиск города..."
-                            coroutineScope.launch {
-                                val res = SystemUtils.searchCityAndSave(context, cityInput)
-                                if (res != null) {
-                                    onWeatherUpdated(res)
-                                    cityStatus = "Установлен: ${res.city} (${res.tempC}°C)"
-                                } else {
-                                    cityStatus = "Город не найден"
-                                }
+                        cityInput = name
+                        statusText = "Обновление погоды для $name..."
+                        SystemUtils.saveCity(context, name, lat, lon)
+                        coroutineScope.launch {
+                            val updated = SystemUtils.fetchWeather(context)
+                            if (updated != null) {
+                                onWeatherUpdated(updated)
+                                statusText = "${updated.city}: ${updated.tempC}°C"
                             }
                         }
                     },
                     modifier = Modifier.clip(RoundedCornerShape(10.dp))
                 ) { isActive ->
                     Text(
-                        text = "Сохранить город",
-                        fontSize = 15.sp,
+                        text = name,
+                        fontSize = 14.sp,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                         color = Color.White,
                         modifier = Modifier
-                            .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
-                            .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                            .background(
+                                when {
+                                    isActive -> Color(0xFF0288D1)
+                                    isCurrent -> Color(0xFF01579B)
+                                    else -> Color(0xFF1F293B)
+                                }
+                            )
+                            .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
-                Text(text = cityStatus, fontSize = 14.sp, color = Color(0xFF94A3B8))
             }
         }
 
-        // 2. ВЫБОР ФОНОВОЙ КАРТИНКИ
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF141B29), shape = RoundedCornerShape(14.dp))
-                .border(1.dp, Color(0x28FFFFFF), shape = RoundedCornerShape(14.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "2. Фоновая картинка рабочего стола",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                TvAirMouseButton(
-                    onClick = {
-                        try {
-                            imagePicker.launch("image/*")
-                        } catch (_: Exception) {
-                            Toast.makeText(context, "Файловый менеджер не найден", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                ) { isActive ->
-                    Text(
-                        text = "Выбрать картинку из памяти",
-                        fontSize = 15.sp,
-                        color = Color.White,
-                        modifier = Modifier
-                            .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
-                            .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                    )
-                }
-                TvAirMouseButton(
-                    onClick = {
-                        SystemUtils.clearWallpaper(context)
-                        onWallpaperChanged(null)
-                        Toast.makeText(context, "Установлен стандартный фон", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                ) { isActive ->
-                    Text(
-                        text = "Сбросить фон",
-                        fontSize = 15.sp,
-                        color = Color.White,
-                        modifier = Modifier
-                            .background(if (isActive) Color(0xFFD32F2F) else Color(0x33FFFFFF))
-                            .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 18.dp, vertical = 12.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-// === [КОНЕЦ БЛОКА 12] ===
-// === [БЛОК 13: ОБНОВЛЕНИЕ ПРИЛОЖЕНИЯ С GITHUB] ===
-@Composable
-fun GitHubUpdateSettingsSection() {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
+                .height(1.dp)
+                .background(Color(0x22FFFFFF))
+        )
 
-    var githubUser by remember { mutableStateOf(SystemUtils.getGithubUser(context)) }
-    var updateStatus by remember { mutableStateOf("Укажите ваш логин GitHub для проверки обновлений") }
-    var isUpdating by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF141B29), shape = RoundedCornerShape(14.dp))
-            .border(1.dp, Color(0x28FFFFFF), shape = RoundedCornerShape(14.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
         Text(
-            text = "3. Обновление приложения с GitHub",
+            text = "Или введите любой другой город",
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color.White
         )
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             OutlinedTextField(
-                value = githubUser,
-                onValueChange = { githubUser = it },
-                placeholder = { Text("Логин на GitHub", color = Color.Gray) },
+                value = cityInput,
+                onValueChange = { cityInput = it },
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = Color.White,
@@ -2010,40 +2214,44 @@ fun GitHubUpdateSettingsSection() {
                 ),
                 modifier = Modifier.width(260.dp)
             )
+
             TvAirMouseButton(
                 onClick = {
-                    if (!isUpdating && githubUser.isNotBlank()) {
-                        SystemUtils.saveGithubUser(context, githubUser)
-                        isUpdating = true
-                        updateStatus = "Проверка новой версии..."
+                    if (cityInput.isNotBlank()) {
+                        statusText = "Поиск города..."
                         coroutineScope.launch {
-                            val release = SystemUtils.checkGitHubUpdate(githubUser)
-                            if (release != null) {
-                                updateStatus = "Скачивание ${release.tagName}..."
-                                val ok = SystemUtils.downloadAndInstallApk(context, release.apkUrl)
-                                updateStatus = if (ok) "Запуск установки ${release.tagName}" else "Ошибка загрузки APK"
+                            val res = SystemUtils.searchCityAndSave(context, cityInput)
+                            if (res != null) {
+                                onWeatherUpdated(res)
+                                statusText = "Установлен: ${res.city} (${res.tempC}°C)"
                             } else {
-                                updateStatus = "Релизы не найдены или проверьте логин"
+                                statusText = "Город не найден"
                             }
-                            isUpdating = false
                         }
                     }
                 },
-                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                modifier = Modifier.clip(RoundedCornerShape(12.dp))
             ) { isActive ->
                 Text(
-                    text = if (isUpdating) "Загрузка..." else "Проверить и обновить",
+                    text = "Найти и сохранить",
                     fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     modifier = Modifier
-                        .background(if (isActive) Color(0xFF43A047) else Color(0xFF2E7D32))
-                        .border(if (isActive) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .background(if (isActive) Color(0xFF0288D1) else Color(0xFF1E3A5F))
+                        .border(if (isActive) 2.5.dp else 1.dp, Color.White, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
                 )
             }
-            Text(text = updateStatus, fontSize = 14.sp, color = Color(0xFF94A3B8))
         }
+
+        Text(
+            text = statusText,
+            fontSize = 15.sp,
+            color = Color(0xFF38BDF8)
+        )
     }
 }
 // === [КОНЕЦ БЛОКА 13] ===
+
 
