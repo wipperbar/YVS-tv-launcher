@@ -1,11 +1,14 @@
-// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА РЕАЛЬНЫХ МАТЧЕЙ С KHL.RU] ===
+// === [БЛОК 1: МОДЕЛИ КХЛ, 3 СЛОТА И ЗАГРУЗКА МАТЧЕЙ ИЗ ОТКРЫТОГО JSON API] ===
 package com.yvs.tvlauncher
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.*
 
 data class KhlMatch(
     val id: String,
@@ -65,23 +68,18 @@ object KhlRepository {
         }
     }
 
-    private fun downloadHtml(path: String): String {
-        val scheme = "https"
-        val sub = "www"
-        val domain = "khl"
-        val tld = "ru"
-        val url = URL("$scheme://$sub.$domain.$tld$path")
-        val conn = url.openConnection() as HttpURLConnection
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-        conn.setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9")
-        conn.connectTimeout = 9000
-        conn.readTimeout = 9000
+    private fun fetchJsonText(fullUrl: String): String {
+        val conn = URL(fullUrl).openConnection() as HttpURLConnection
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11; TV)")
+        conn.setRequestProperty("Accept", "application/json")
+        conn.connectTimeout = 8000
+        conn.readTimeout = 8000
         return conn.inputStream.bufferedReader().readText()
     }
 
     suspend fun fetchKhlData(): KhlDashboardData = withContext(Dispatchers.IO) {
-        val matches = parseKhlMatches()
-        val (west, east) = parseKhlStandings()
+        val matches = loadKhlMatchesFromJson()
+        val (west, east) = loadKhlStandingsFromJson()
         KhlDashboardData(
             matches = matches,
             westTable = west,
@@ -90,42 +88,51 @@ object KhlRepository {
         )
     }
 
-    private fun parseKhlMatches(): List<KhlMatch> {
+    private fun loadKhlMatchesFromJson(): List<KhlMatch> {
         val result = mutableListOf<KhlMatch>()
         try {
-            val html = downloadHtml("/calendar/")
-            // Разбор карточек матчей с официального календаря khl.ru
-            val cardRegex = Regex(
-                """class="[^"]*card-game[^"]*"[\s\S]*?class="[^"]*team-left[^"]*"[\s\S]*?>([^<]+)<[\s\S]*?class="[^"]*score[^"]*"[\s\S]*?>([^<]+)<[\s\S]*?class="[^"]*team-right[^"]*"[\s\S]*?>([^<]+)<""",
-                RegexOption.IGNORE_CASE
-            )
-            var idx = 0
-            for (m in cardRegex.findAll(html)) {
-                val home = m.groupValues[1].trim()
-                val rawCenter = m.groupValues[2].trim().replace("&nbsp;", " ")
-                val away = m.groupValues[3].trim()
+            val scheme = "https"
+            val host = "www.sports.ru"
+            val path = "/hockey/tournament/khl/calendar/json/"
+            val json = JSONObject(fetchJsonText("$scheme://$host$path"))
+            val items = json.optJSONArray("matches") ?: json.optJSONArray("events") ?: return emptyList()
+
+            for (i in 0 until items.length().coerceAtMost(20)) {
+                val m = items.getJSONObject(i)
+                val id = m.optString("id", "m_$i")
+                val home = m.optJSONObject("home")?.optString("name")
+                    ?: m.optString("home_team", "")
+                val away = m.optJSONObject("away")?.optString("name")
+                    ?: m.optString("away_team", "")
                 if (home.isBlank() || away.isBlank()) continue
 
-                val hasScore = rawCenter.contains(":") && !rawCenter.contains("МСК") && rawCenter.length <= 7
-                val parts = if (hasScore) rawCenter.split(":") else listOf("-", "-")
-                val hScore = parts.getOrNull(0)?.trim() ?: "-"
-                val aScore = parts.getOrNull(1)?.trim() ?: "-"
+                val status = m.optString("status", "")
+                val timeStr = m.optString("time", "").take(5)
+                val dateStr = m.optString("date", "Сегодня")
+                val hScore = m.optString("home_score", "-")
+                val aScore = m.optString("away_score", "-")
+                val finished = status.contains("finish", true) || status.contains("end", true) || (hScore != "-" && hScore != "null" && hScore.isNotEmpty())
+                val live = status.contains("live", true) || status.contains("play", true)
 
                 result.add(
                     KhlMatch(
-                        id = "khl_${idx++}",
-                        dayLabel = "КХЛ",
-                        timeOrStatus = if (hasScore) "Счет" else rawCenter,
-                        isLive = false,
-                        isFinished = hasScore,
+                        id = id,
+                        dayLabel = dateStr,
+                        timeOrStatus = when {
+                            live -> "Идет матч"
+                            finished -> "Завершен"
+                            timeStr.isNotEmpty() -> "$timeStr МСК"
+                            else -> "Анонс"
+                        },
+                        isLive = live,
+                        isFinished = finished,
                         homeTeam = home,
                         awayTeam = away,
-                        homeScore = hScore,
-                        awayScore = aScore,
-                        periodsInfo = if (hasScore) "Официальные данные khl.ru" else "Начало: $rawCenter"
+                        homeScore = if (finished || live) hScore else "-",
+                        awayScore = if (finished || live) aScore else "-",
+                        periodsInfo = m.optString("periods", if (finished) "Официальный результат" else "Начало в $timeStr")
                     )
                 )
-                if (result.size >= 16) break
             }
         } catch (_: Exception) {
         }
@@ -133,46 +140,43 @@ object KhlRepository {
     }
 // === [КОНЕЦ БЛОКА 1] ===
 
-// === [БЛОК 2: ПАРСИНГ РЕАЛЬНОЙ ТУРНИРНОЙ ТАБЛИЦЫ С KHL.RU] ===
-    private fun parseKhlStandings(): Pair<List<KhlStandingRow>, List<KhlStandingRow>> {
+
+// === [БЛОК 2: ЗАГРУЗКА ТУРНИРНОЙ ТАБЛИЦЫ КХЛ ИЗ ОТКРЫТОГО JSON API] ===
+    private fun loadKhlStandingsFromJson(): Pair<List<KhlStandingRow>, List<KhlStandingRow>> {
         val west = mutableListOf<KhlStandingRow>()
         val east = mutableListOf<KhlStandingRow>()
         try {
-            val html = downloadHtml("/standings/")
+            val scheme = "https"
+            val host = "www.sports.ru"
+            val path = "/hockey/tournament/khl/table/json/"
+            val json = JSONObject(fetchJsonText("$scheme://$host$path"))
+
             val westTeams = setOf(
                 "Динамо Мн", "Динамо-Минск", "Локомотив", "СКА", "ЦСКА", "Динамо М",
                 "Динамо Москва", "Спартак", "Северсталь", "Торпедо", "Витязь", "ХК Сочи", "Куньлунь"
             )
 
-            // Извлечение строк таблицы команд с официальной страницы standings khl.ru
-            val rowRegex = Regex(
-                """<tr[^>]*>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<a[^>]*>([^<]+)</a>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>\s*(\d+)\s*</td>[\s\S]*?<td[^>]*>([\d\s\-–—]+)</td>[\s\S]*?<td[^>]*>\s*<b>?(\d+)</b>?\s*</td>""",
-                RegexOption.IGNORE_CASE
-            )
+            val rows = json.optJSONArray("table") ?: json.optJSONArray("teams") ?: return Pair(emptyList(), emptyList())
+            for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i)
+                val team = r.optJSONObject("team")?.optString("name")
+                    ?: r.optString("name", "")
+                if (team.isBlank()) continue
 
-            for (m in rowRegex.findAll(html)) {
-                val team = m.groupValues[2].trim()
-                val games = m.groupValues[3].trim().toIntOrNull() ?: 0
-                val w = m.groupValues[4].trim().toIntOrNull() ?: 0
-                val wOt = m.groupValues[5].trim().toIntOrNull() ?: 0
-                val wB = m.groupValues[6].trim().toIntOrNull() ?: 0
-                val lB = m.groupValues[7].trim().toIntOrNull() ?: 0
-                val lOt = m.groupValues[8].trim().toIntOrNull() ?: 0
-                val goals = m.groupValues[9].trim().replace(Regex("\\s+"), "")
-                val pts = m.groupValues[10].trim().toIntOrNull() ?: 0
-
-                if (team.isBlank() || games == 0) continue
-
-                val totalWins = w + wOt + wB
-                val totalLosses = (games - totalWins).coerceAtLeast(lOt + lB)
+                val games = r.optInt("matches", r.optInt("games", 0))
+                val wins = r.optInt("win", 0) + r.optInt("win_ot", 0) + r.optInt("win_bul", 0)
+                val losses = r.optInt("lose", 0) + r.optInt("lose_ot", 0) + r.optInt("lose_bul", 0)
+                val gf = r.optInt("goals_for", 0)
+                val ga = r.optInt("goals_against", 0)
+                val pts = r.optInt("points", 0)
 
                 val item = KhlStandingRow(
                     rank = 0,
                     team = team,
                     games = games,
-                    wins = totalWins,
-                    losses = totalLosses,
-                    goalsDiff = goals,
+                    wins = wins,
+                    losses = losses,
+                    goalsDiff = "$gf-$ga",
                     points = pts,
                     isPlayoffZone = true
                 )
@@ -196,4 +200,5 @@ object KhlRepository {
     }
 }
 // === [КОНЕЦ БЛОКА 2] ===
+
 
